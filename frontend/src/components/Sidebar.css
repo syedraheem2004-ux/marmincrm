@@ -1,0 +1,154 @@
+.mc-sidebar {
+  width: 260px;
+  flex-shrink: 0;
+  min-height: 100vh;
+  background: #101c32;
+  color: white;
+  display: flex;
+  flex-direction: column;
+  padding: 24px 16px;
+  box-sizing: border-box;
+}
+
+.mc-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 8px 35px;
+}
+
+.mc-brand-icon {
+  width: 44px;
+  height: 44px;
+  background: #2563eb;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  font-size: 25px;
+  font-weight: 800;
+}
+
+.mc-brand strong {
+  display: block;
+  font-size: 19px;
+  letter-spacing: 1px;
+}
+
+.mc-brand small {
+  display: block;
+  color: #94a3b8;
+  letter-spacing: 3px;
+  font-size: 10px;
+}
+
+.mc-menu-label {
+  font-size: 11px;
+  letter-spacing: 1.5px;
+  color: #94a3b8;
+  padding: 0 12px 15px;
+}
+
+.mc-navigation {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.mc-nav-link {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  border: none;
+  border-radius: 8px;
+  padding: 13px 12px;
+  background: transparent;
+  color: #b8c5d9;
+  font: inherit;
+  font-size: 14px;
+  text-decoration: none;
+  text-align: left;
+  box-sizing: border-box;
+  cursor: pointer;
+}
+
+.mc-nav-link:hover:not(:disabled) {
+  background: #1e304d;
+  color: white;
+}
+
+.mc-nav-link.active {
+  background: #2563eb;
+  color: white;
+}
+
+.mc-nav-link:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.mc-sidebar-bottom {
+  margin-top: auto;
+  padding-top: 35px;
+}
+
+.mc-user {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 15px 8px;
+  border-top: 1px solid #334155;
+}
+
+.mc-user div {
+  min-width: 0;
+}
+
+.mc-user strong,
+.mc-user small {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.mc-user strong {
+  font-size: 13px;
+}
+
+.mc-user small {
+  color: #94a3b8;
+  font-size: 11px;
+  margin-top: 4px;
+}
+
+.mc-logout {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 12px;
+  background: #24334c;
+  color: white;
+  border: none;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.mc-logout:hover {
+  background: #b91c1c;
+}
+
+@media (max-width: 768px) {
+  .mc-sidebar {
+    width: 100%;
+    min-height: auto;
+  }
+
+  .mc-brand {
+    padding-bottom: 20px;
+  }
+
+  .mc-sidebar-bottom {
+    padding-top: 15px;
+  }
+}

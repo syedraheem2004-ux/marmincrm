@@ -1,222 +1,171 @@
 
 import { useNavigate } from "react-router-dom";
-import { useAuth } from "../context/AuthContext";
 
 import {
-    LayoutDashboard,
-    Building2,
-    Users,
-    TrendingUp,
-    ClipboardList,
-    Headphones,
-    LogOut,
-    ShieldCheck,
-    Mail,
-    UserCircle,
+  Building2,
+  Users,
+  TrendingUp,
+  ClipboardList,
+  Headphones,
+  ShieldCheck,
+  Mail,
+  UserCircle,
 } from "lucide-react";
+
+import Sidebar from "../components/Sidebar";
+import { useAuth } from "../context/AuthContext";
 
 import "./Dashboard.css";
 
-function Dashboard() {
+const modules = [
+  {
+    title: "Customer Accounts",
+    description:
+      "Manage customer profiles, company information and ERP systems.",
+    icon: Building2,
+    available: true,
+    path: "/accounts",
+  },
+  {
+    title: "Lead Management",
+    description:
+      "Capture prospects, assign leads and manage sales activities.",
+    icon: Users,
+    available: true,
+    path: "/leads",
+  },
+  {
+    title: "Sales Pipeline",
+    description:
+      "Track opportunities, negotiations and sales performance.",
+    icon: TrendingUp,
+    available: false,
+    path: "/pipeline",
+  },
+  {
+    title: "Customer Onboarding",
+    description:
+      "Manage integration requirements, testing and go-live readiness.",
+    icon: ClipboardList,
+    available: false,
+    path: "/onboarding",
+  },
+  {
+    title: "Support Tickets",
+    description:
+      "Track customer issues and support requests.",
+    icon: Headphones,
+    available: false,
+    path: "/support",
+  },
+];
 
-    const { user, logout } = useAuth();
-    const navigate = useNavigate();
+export default function Dashboard() {
+  const { user } = useAuth();
+  const navigate = useNavigate();
 
-    const handleLogout = () => {
-        logout();
-        navigate("/login", { replace: true });
-    };
+  return (
+    <div className="crm-layout">
+      <Sidebar />
 
-    const modules = [
-        {
-            title: "Customer Accounts",
-            description: "Manage customer organizations.",
-            icon: Building2,
-        },
-        {
-            title: "Lead Management",
-            description: "Track potential customers.",
-            icon: Users,
-        },
-        {
-            title: "Sales Pipeline",
-            description: "Monitor sales opportunities.",
-            icon: TrendingUp,
-        },
-        {
-            title: "Customer Onboarding",
-            description: "Track implementation projects.",
-            icon: ClipboardList,
-        },
-        {
-            title: "Support Tickets",
-            description: "Manage customer support requests.",
-            icon: Headphones,
-        },
-    ];
+      <main className="crm-main">
+        <header className="crm-header">
+          <div>
+            <h2>Dashboard</h2>
+            <p>Marmin Connect Workspace</p>
+          </div>
 
-    return (
-        <div className="crm-layout">
+          <div className="crm-session">
+            <ShieldCheck size={18} />
+            Authenticated Session
+          </div>
+        </header>
 
-            {/* Sidebar */}
-            <aside className="crm-sidebar">
+        <section className="crm-welcome">
+          <h1>Welcome, {user?.full_name || "Employee"}</h1>
 
-                <div className="crm-logo">
-                    <div className="crm-logo-icon">M</div>
-                    <div>
-                        <strong>MARMIN</strong>
-                        <small>CONNECT</small>
-                    </div>
-                </div>
+          <p>
+            Manage customer relationships, sales operations
+            and integration workflows from one workspace.
+          </p>
+        </section>
 
-                <div className="crm-menu-label">
-                    WORKSPACE
-                </div>
+        <div className="crm-profile-grid">
+          <article className="crm-profile-card">
+            <UserCircle size={25} />
+            <div>
+              <p>Employee Name</p>
+              <h3>{user?.full_name}</h3>
+            </div>
+          </article>
 
-                <nav className="crm-navigation">
+          <article className="crm-profile-card">
+            <Mail size={25} />
+            <div>
+              <p>Email Address</p>
+              <h3>{user?.email}</h3>
+            </div>
+          </article>
 
-                    <button className="crm-nav-item active">
-                        <LayoutDashboard size={20} />
-                        Dashboard
-                    </button>
-
-                    {modules.map((module) => (
-                        <button
-                            key={module.title}
-                            className="crm-nav-item"
-                            disabled
-                            title="Coming in a future phase"
-                        >
-                            <module.icon size={20} />
-                            {module.title}
-                        </button>
-                    ))}
-
-                </nav>
-
-                <div className="crm-sidebar-bottom">
-
-                    <div className="crm-sidebar-user">
-                        <UserCircle size={34} />
-
-                        <div>
-                            <strong>{user?.full_name}</strong>
-                            <small>{user?.role}</small>
-                        </div>
-                    </div>
-
-                    <button
-                        className="crm-logout"
-                        onClick={handleLogout}
-                    >
-                        <LogOut size={19} />
-                        Sign Out
-                    </button>
-
-                </div>
-
-            </aside>
-
-            {/* Main Workspace */}
-            <main className="crm-main">
-
-                <header className="crm-header">
-
-                    <div>
-                        <h2>Dashboard</h2>
-                        <p>Marmin Connect Workspace</p>
-                    </div>
-
-                    <div className="crm-session">
-                        <ShieldCheck size={18} />
-                        Authenticated Session
-                    </div>
-
-                </header>
-
-                <section className="crm-welcome">
-
-                    <div>
-                        <p>YOUR BUSINESS WORKSPACE</p>
-
-                        <h1>
-                            Welcome, {user?.full_name}
-                        </h1>
-
-                        <span>
-                            Manage customer relationships,
-                            sales and business operations
-                            from one platform.
-                        </span>
-                    </div>
-
-                    <ShieldCheck size={75} />
-
-                </section>
-
-                {/* Employee Information */}
-                <section className="crm-profile-grid">
-
-                    <div className="crm-profile-card">
-                        <UserCircle size={25} />
-                        <small>Employee Name</small>
-                        <strong>{user?.full_name}</strong>
-                    </div>
-
-                    <div className="crm-profile-card">
-                        <Mail size={25} />
-                        <small>Email Address</small>
-                        <strong>{user?.email}</strong>
-                    </div>
-
-                    <div className="crm-profile-card">
-                        <ShieldCheck size={25} />
-                        <small>Assigned Role</small>
-                        <strong>{user?.role}</strong>
-                    </div>
-
-                </section>
-
-                {/* CRM Modules */}
-                <div className="crm-section-heading">
-                    <h2>Business Modules</h2>
-                    <p>
-                        Your centralized CRM workspace.
-                    </p>
-                </div>
-
-                <section className="crm-module-grid">
-
-                    {modules.map((module) => (
-                        <div
-                            className="crm-module-card"
-                            key={module.title}
-                        >
-                            <div className="crm-module-icon">
-                                <module.icon size={25} />
-                            </div>
-
-                            <h3>{module.title}</h3>
-
-                            <p>{module.description}</p>
-
-                            <span className="crm-module-status">
-                                Coming Soon
-                            </span>
-                        </div>
-                    ))}
-
-                </section>
-
-                <footer className="crm-footer">
-                    Marmin Connect © 2026 |
-                    CRM Portfolio Prototype
-                </footer>
-
-            </main>
-
+          <article className="crm-profile-card">
+            <ShieldCheck size={25} />
+            <div>
+              <p>Assigned Role</p>
+              <h3>{user?.role}</h3>
+            </div>
+          </article>
         </div>
-    );
-}
 
-export default Dashboard;
+        <div className="crm-section-heading">
+          <h2>Business Modules</h2>
+          <p>Select a module to access your workspace.</p>
+        </div>
+
+        <div className="crm-module-grid">
+          {modules.map((module) => {
+            const Icon = module.icon;
+
+            return (
+              <article
+                className="crm-module-card"
+                key={module.title}
+              >
+                <div className="crm-module-icon">
+                  <Icon size={25} />
+                </div>
+
+                <h3>{module.title}</h3>
+                <p>{module.description}</p>
+
+                {module.available ? (
+                  <button
+                    onClick={() => navigate(module.path)}
+                    style={{
+                      background: "#2563eb",
+                      color: "#ffffff",
+                      border: "none",
+                      borderRadius: "8px",
+                      padding: "10px 16px",
+                      fontWeight: 600,
+                      cursor: "pointer",
+                    }}
+                  >
+                    Open Module
+                  </button>
+                ) : (
+                  <span className="crm-module-status">
+                    Coming Soon
+                  </span>
+                )}
+              </article>
+            );
+          })}
+        </div>
+
+        <footer className="crm-footer">
+          Marmin Connect · Internal CRM Portfolio Prototype
+        </footer>
+      </main>
+    </div>
+  );
+}
