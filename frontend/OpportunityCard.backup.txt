@@ -1,0 +1,240 @@
+
+import {
+  Building2,
+  CalendarDays,
+  UserRound,
+  Pencil,
+  Eye,
+  Lock,
+  TrendingUp,
+} from "lucide-react";
+
+import type {
+  Opportunity,
+} from "../types/opportunity";
+
+import {
+  getOpportunityStageConfig,
+  canEditOpportunity,
+  isOpportunityClosed,
+} from "../types/opportunity";
+
+import "./OpportunityCard.css";
+
+interface OpportunityCardProps {
+  opportunity: Opportunity;
+  userId: number;
+  userRole: string;
+  companyName?: string;
+  ownerName?: string;
+  onView: (opportunity: Opportunity) => void;
+  onEdit: (opportunity: Opportunity) => void;
+}
+
+function formatMoney(
+  value: string | number,
+  currency: string
+): string {
+  const amount = Number(value);
+
+  if (!Number.isFinite(amount)) {
+    return `${currency} —`;
+  }
+
+  return `${currency} ${amount.toLocaleString(
+    "en-US",
+    {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    }
+  )}`;
+}
+
+function formatDate(
+  value: string | null
+): string {
+  if (!value) {
+    return "Not scheduled";
+  }
+
+  const date = new Date(
+    `${value}T00:00:00`
+  );
+
+  if (Number.isNaN(date.getTime())) {
+    return value;
+  }
+
+  return date.toLocaleDateString(
+    "en-GB",
+    {
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+    }
+  );
+}
+
+export default function OpportunityCard({
+  opportunity,
+  userId,
+  userRole,
+  companyName,
+  ownerName,
+  onView,
+  onEdit,
+}: OpportunityCardProps) {
+  const stage = getOpportunityStageConfig(
+    opportunity.stage
+  );
+
+  const closed = isOpportunityClosed(
+    opportunity.stage
+  );
+
+  const editable = canEditOpportunity(
+    opportunity,
+    userId,
+    userRole
+  );
+
+  const weightedValue =
+    Number(opportunity.estimated_value) *
+    opportunity.probability /
+    100;
+
+  return (
+    <article className="opp-card">
+      <div className="opp-card-top">
+        <div className="opp-card-company">
+          <Building2 size={15} />
+
+          <span>
+            {companyName ??
+              `Lead #${opportunity.lead_id}`}
+          </span>
+        </div>
+
+        {closed && (
+          <span
+            className="opp-card-locked"
+            title="Closed opportunity"
+          >
+            <Lock size={14} />
+          </span>
+        )}
+      </div>
+
+      <h3 className="opp-card-title">
+        {opportunity.title}
+      </h3>
+
+      {opportunity.description && (
+        <p className="opp-card-description">
+          {opportunity.description}
+        </p>
+      )}
+
+      <div className="opp-card-amount">
+        {formatMoney(
+          opportunity.estimated_value,
+          opportunity.currency
+        )}
+      </div>
+
+      <div className="opp-card-probability">
+        <span>Probability</span>
+
+        <strong style={{ color: stage.color }}>
+          {opportunity.probability}%
+        </strong>
+      </div>
+
+      <div
+        className="opp-card-progress"
+        role="progressbar"
+        aria-label="Sales probability"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={
+          opportunity.probability
+        }
+      >
+        <div
+          style={{
+            width:
+              `${opportunity.probability}%`,
+            background: stage.color,
+          }}
+        />
+      </div>
+
+      {!closed && (
+        <div className="opp-card-forecast">
+          <TrendingUp size={14} />
+
+          <span>
+            Forecast:{" "}
+            {formatMoney(
+              weightedValue,
+              opportunity.currency
+            )}
+          </span>
+        </div>
+      )}
+
+      <div className="opp-card-meta">
+        <div>
+          <UserRound size={15} />
+
+          <span>
+            {ownerName ??
+              `Owner #${opportunity.owner_id}`}
+          </span>
+        </div>
+
+        <div>
+          <CalendarDays size={15} />
+
+          <span>
+            {closed
+              ? "Closed: "
+              : "Expected: "}
+
+            {formatDate(
+              closed
+                ? opportunity.actual_close_date
+                : opportunity.expected_close_date
+            )}
+          </span>
+        </div>
+      </div>
+
+      <div className="opp-card-footer">
+        <button
+          type="button"
+          className="opp-card-button"
+          onClick={() =>
+            onView(opportunity)
+          }
+        >
+          <Eye size={15} />
+          View
+        </button>
+
+        {editable && (
+          <button
+            type="button"
+            className="opp-card-button opp-card-edit"
+            onClick={() =>
+              onEdit(opportunity)
+            }
+          >
+            <Pencil size={14} />
+            Edit
+          </button>
+        )}
+      </div>
+    </article>
+  );
+}

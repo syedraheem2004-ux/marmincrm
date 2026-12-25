@@ -24,6 +24,7 @@ export interface AccountCreate {
   website: string | null;
   erp_system: string | null;
   owner_id?: number | null;
+  
 }
 
 export type AccountUpdate = Partial<AccountCreate>;

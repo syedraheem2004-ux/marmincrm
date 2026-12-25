@@ -1,0 +1,650 @@
+
+import {
+  useRef,
+  useState,
+} from "react";
+
+import type {
+  DragEvent,
+} from "react";
+
+import {
+  Inbox,
+  GripVertical,
+  AlertCircle,
+  ArrowRightLeft,
+} from "lucide-react";
+
+import OpportunityCard
+  from "./OpportunityCard";
+
+import OpportunityStageDialog
+  from "./OpportunityStageDialog";
+
+import type {
+  Opportunity,
+  OpportunityStage,
+  OpportunityStageUpdate,
+} from "../types/opportunity";
+
+import {
+  OPPORTUNITY_STAGES,
+  ALLOWED_STAGE_TRANSITIONS,
+  canEditOpportunity,
+  canTransitionOpportunity,
+  getOpportunityStageConfig,
+} from "../types/opportunity";
+
+import {
+  updateOpportunityStage,
+  getOpportunityErrorMessage,
+  isOpportunityAuthenticationError,
+} from "../services/opportunityService";
+
+import "./OpportunityStage.css";
+
+interface OpportunityBoardProps {
+  token: string;
+  opportunities: Opportunity[];
+  userId: number;
+  userRole: string;
+  companyNames?: Record<number, string>;
+  ownerNames?: Record<number, string>;
+  onView: (opportunity: Opportunity) => void;
+  onEdit: (opportunity: Opportunity) => void;
+  onStageChanged: (
+    opportunity: Opportunity
+  ) => void;
+  onUnauthorized?: () => void;
+}
+
+interface PendingMove {
+  opportunity: Opportunity;
+  targetStage: OpportunityStage;
+}
+
+export default function OpportunityBoard({
+  token,
+  opportunities,
+  userId,
+  userRole,
+  companyNames = {},
+  ownerNames = {},
+  onView,
+  onEdit,
+  onStageChanged,
+  onUnauthorized,
+}: OpportunityBoardProps) {
+  const [draggedId, setDraggedId] =
+    useState<number | null>(null);
+
+  const [hoveredStage, setHoveredStage] =
+    useState<OpportunityStage | null>(
+      null
+    );
+
+  const [pendingMove, setPendingMove] =
+    useState<PendingMove | null>(null);
+
+  const [saving, setSaving] =
+    useState(false);
+
+  const savingRef = useRef(false);
+
+  const [boardError, setBoardError] =
+    useState("");
+
+  const [dialogError, setDialogError] =
+    useState("");
+
+  const draggedOpportunity =
+    opportunities.find(
+      (item) => item.id === draggedId
+    );
+
+  const interactionLocked =
+    saving || pendingMove !== null;
+
+  function canMove(
+    opportunity: Opportunity,
+    targetStage: OpportunityStage
+  ): boolean {
+    return (
+      canEditOpportunity(
+        opportunity,
+        userId,
+        userRole
+      ) &&
+      opportunity.stage !== targetStage &&
+      canTransitionOpportunity(
+        opportunity.stage,
+        targetStage
+      )
+    );
+  }
+
+  function resetDrag() {
+    setDraggedId(null);
+    setHoveredStage(null);
+  }
+
+  function requestMove(
+    opportunity: Opportunity,
+    targetStage: OpportunityStage
+  ) {
+    if (interactionLocked) return;
+
+    setBoardError("");
+    setDialogError("");
+
+    if (!canMove(opportunity, targetStage)) {
+      setBoardError(
+        "You cannot move this opportunity to the selected stage."
+      );
+      return;
+    }
+
+    setPendingMove({
+      opportunity,
+      targetStage,
+    });
+  }
+
+  function handleDragStart(
+    event: DragEvent<HTMLDivElement>,
+    opportunity: Opportunity
+  ) {
+    if (
+      interactionLocked ||
+      !canEditOpportunity(
+        opportunity,
+        userId,
+        userRole
+      )
+    ) {
+      event.preventDefault();
+      return;
+    }
+
+    setBoardError("");
+
+    event.dataTransfer.effectAllowed =
+      "move";
+
+    event.dataTransfer.setData(
+      "text/plain",
+      String(opportunity.id)
+    );
+
+    setDraggedId(opportunity.id);
+  }
+
+  function handleDragOver(
+    event: DragEvent<HTMLElement>,
+    targetStage: OpportunityStage
+  ) {
+    if (
+      interactionLocked ||
+      !draggedOpportunity
+    ) {
+      return;
+    }
+
+    event.preventDefault();
+
+    setHoveredStage(targetStage);
+
+    event.dataTransfer.dropEffect =
+      canMove(
+        draggedOpportunity,
+        targetStage
+      )
+        ? "move"
+        : "none";
+  }
+
+  function handleDragLeave(
+    event: DragEvent<HTMLElement>,
+    targetStage: OpportunityStage
+  ) {
+    const relatedTarget =
+      event.relatedTarget;
+
+    if (
+      relatedTarget instanceof Node &&
+      event.currentTarget.contains(
+        relatedTarget
+      )
+    ) {
+      return;
+    }
+
+    setHoveredStage((previous) =>
+      previous === targetStage
+        ? null
+        : previous
+    );
+  }
+
+  function handleDrop(
+    event: DragEvent<HTMLElement>,
+    targetStage: OpportunityStage
+  ) {
+    event.preventDefault();
+
+    const opportunity =
+      draggedOpportunity;
+
+    resetDrag();
+
+    if (
+      !opportunity ||
+      interactionLocked
+    ) {
+      return;
+    }
+
+    if (
+      opportunity.stage === targetStage
+    ) {
+      return;
+    }
+
+    requestMove(
+      opportunity,
+      targetStage
+    );
+  }
+
+  function closeDialog() {
+    if (savingRef.current) return;
+
+    setPendingMove(null);
+    setDialogError("");
+  }
+
+  async function confirmMove(
+    data: OpportunityStageUpdate
+  ) {
+    if (
+      !pendingMove ||
+      savingRef.current
+    ) {
+      return;
+    }
+
+    const latestOpportunity =
+      opportunities.find(
+        (item) =>
+          item.id ===
+          pendingMove.opportunity.id
+      );
+
+    if (
+      !latestOpportunity ||
+      latestOpportunity.stage !==
+        pendingMove.opportunity.stage ||
+      data.stage !==
+        pendingMove.targetStage ||
+      !canMove(
+        latestOpportunity,
+        data.stage
+      )
+    ) {
+      setDialogError(
+        "The opportunity has changed. Cancel and refresh the board."
+      );
+
+      return;
+    }
+
+    savingRef.current = true;
+    setSaving(true);
+    setDialogError("");
+
+    let updated: Opportunity;
+
+    try {
+      updated =
+        await updateOpportunityStage(
+          token,
+          latestOpportunity.id,
+          data
+        );
+    } catch (requestError: unknown) {
+      setDialogError(
+        getOpportunityErrorMessage(
+          requestError
+        )
+      );
+
+      if (
+        isOpportunityAuthenticationError(
+          requestError
+        )
+      ) {
+        onUnauthorized?.();
+      }
+
+      return;
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
+    }
+
+    setPendingMove(null);
+
+    onStageChanged(updated);
+  }
+
+  return (
+    <>
+      <div className="os-board-hint">
+        <GripVertical size={17} />
+
+        <span>
+          Drag eligible opportunities
+          between stages, or use the
+          Move to stage menu.
+        </span>
+      </div>
+
+      {boardError && (
+        <div
+          className="os-board-error"
+          role="alert"
+        >
+          <AlertCircle size={18} />
+
+          <span>{boardError}</span>
+        </div>
+      )}
+
+      <div className="sp-board">
+        {OPPORTUNITY_STAGES.map(
+          (stage) => {
+            const stageOpportunities =
+              opportunities.filter(
+                (opportunity) =>
+                  opportunity.stage ===
+                  stage.value
+              );
+
+            const validDrop =
+              draggedOpportunity
+                ? canMove(
+                    draggedOpportunity,
+                    stage.value
+                  )
+                : false;
+
+            const isHovered =
+              hoveredStage ===
+              stage.value;
+
+            const columnClass = [
+              "sp-column",
+
+              draggedOpportunity &&
+              validDrop
+                ? "os-drop-valid"
+                : "",
+
+              isHovered && validDrop
+                ? "os-drop-active"
+                : "",
+
+              isHovered && !validDrop
+                ? "os-drop-invalid"
+                : "",
+            ]
+              .filter(Boolean)
+              .join(" ");
+
+            return (
+              <section
+                key={stage.value}
+                className={columnClass}
+                aria-label={stage.label}
+                onDragOver={(event) =>
+                  handleDragOver(
+                    event,
+                    stage.value
+                  )
+                }
+                onDragLeave={(event) =>
+                  handleDragLeave(
+                    event,
+                    stage.value
+                  )
+                }
+                onDrop={(event) =>
+                  handleDrop(
+                    event,
+                    stage.value
+                  )
+                }
+              >
+                <div
+                  className="sp-column-accent"
+                  style={{
+                    background: stage.color,
+                  }}
+                />
+
+                <div className="sp-column-header">
+                  <div className="sp-column-title">
+                    <span
+                      className="sp-column-dot"
+                      style={{
+                        background: stage.color,
+                      }}
+                    />
+
+                    <h2>{stage.label}</h2>
+
+                    <span className="sp-column-count">
+                      {stageOpportunities.length}
+                    </span>
+                  </div>
+
+                  <p>
+                    {stage.probability}%
+                    {" sales probability"}
+                  </p>
+                </div>
+
+                {draggedOpportunity &&
+                  validDrop && (
+                    <div className="os-drop-label">
+                      Drop here to move
+                    </div>
+                  )}
+
+                <div className="sp-column-body">
+                  {stageOpportunities.length === 0 ? (
+                    <div className="sp-column-empty">
+                      <Inbox size={30} />
+
+                      <strong>
+                        No opportunities
+                      </strong>
+
+                      <span>
+                        No deals in this stage.
+                      </span>
+                    </div>
+                  ) : (
+                    stageOpportunities.map(
+                      (opportunity) => {
+                        const editable =
+                          canEditOpportunity(
+                            opportunity,
+                            userId,
+                            userRole
+                          );
+
+                        const allowedStages =
+                          ALLOWED_STAGE_TRANSITIONS[
+                            opportunity.stage
+                          ];
+
+                        return (
+                          <div
+                            key={opportunity.id}
+                            className={[
+                              "os-card-wrapper",
+
+                              editable
+                                ? "os-card-movable"
+                                : "",
+
+                              draggedId ===
+                              opportunity.id
+                                ? "os-card-dragging"
+                                : "",
+                            ]
+                              .filter(Boolean)
+                              .join(" ")}
+                          >
+                            {editable && (
+                              <div
+                                className="os-drag-handle"
+                                draggable={
+                                  !interactionLocked
+                                }
+                                onDragStart={(event) =>
+                                  handleDragStart(
+                                    event,
+                                    opportunity
+                                  )
+                                }
+                                onDragEnd={
+                                  resetDrag
+                                }
+                                title="Drag to another sales stage"
+                              >
+                                <GripVertical
+                                  size={16}
+                                />
+
+                                <span>
+                                  Drag to move
+                                </span>
+                              </div>
+                            )}
+
+                            <OpportunityCard
+                              opportunity={
+                                opportunity
+                              }
+                              userId={userId}
+                              userRole={userRole}
+                              companyName={
+                                companyNames[
+                                  opportunity.lead_id
+                                ]
+                              }
+                              ownerName={
+                                ownerNames[
+                                  opportunity.owner_id
+                                ]
+                              }
+                              onView={(item) => {
+                                if (
+                                  !interactionLocked
+                                ) {
+                                  onView(item);
+                                }
+                              }}
+                              onEdit={(item) => {
+                                if (
+                                  !interactionLocked
+                                ) {
+                                  onEdit(item);
+                                }
+                              }}
+                            />
+
+                            {editable &&
+                              allowedStages.length > 0 && (
+                                <div className="os-card-actions">
+                                  <ArrowRightLeft
+                                    size={15}
+                                  />
+
+                                  <select
+                                    aria-label={
+                                      `Move ${opportunity.title} to stage`
+                                    }
+                                    value=""
+                                    disabled={
+                                      interactionLocked
+                                    }
+                                    onChange={(event) => {
+                                      const value =
+                                        event.target.value;
+
+                                      if (!value) {
+                                        return;
+                                      }
+
+                                      requestMove(
+                                        opportunity,
+                                        value as OpportunityStage
+                                      );
+                                    }}
+                                  >
+                                    <option value="">
+                                      Move to stage...
+                                    </option>
+
+                                    {allowedStages.map(
+                                      (target) => (
+                                        <option
+                                          key={target}
+                                          value={target}
+                                        >
+                                          {
+                                            getOpportunityStageConfig(
+                                              target
+                                            ).label
+                                          }
+                                        </option>
+                                      )
+                                    )}
+                                  </select>
+                                </div>
+                              )}
+                          </div>
+                        );
+                      }
+                    )
+                  )}
+                </div>
+              </section>
+            );
+          }
+        )}
+      </div>
+
+      {pendingMove && (
+        <OpportunityStageDialog
+          key={
+            `${pendingMove.opportunity.id}-${pendingMove.targetStage}`
+          }
+          opportunity={
+            pendingMove.opportunity
+          }
+          targetStage={
+            pendingMove.targetStage
+          }
+          saving={saving}
+          error={dialogError}
+          onClose={closeDialog}
+          onConfirm={confirmMove}
+        />
+      )}
+    </>
+  );
+}
