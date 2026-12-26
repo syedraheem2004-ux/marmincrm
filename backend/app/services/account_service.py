@@ -206,6 +206,9 @@ def archive_account(
     account: Account
 ):
 
+    db.refresh(account, with_for_update=True)
+    if account.status == "onboarding":
+        raise HTTPException(409, "Complete onboarding before archiving this account")
     account.status = AccountStatus.INACTIVE.value
 
     db.commit()

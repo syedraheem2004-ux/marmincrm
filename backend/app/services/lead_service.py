@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.models.lead import Lead
 from app.models.user import User
+from app.models.opportunity import Opportunity
 from app.models.role import Role
 
 from app.schemas.lead import (
@@ -302,7 +303,7 @@ def update_lead_status(
     if target_status == LeadStatus.CONVERTED.value:
         raise HTTPException(
             status_code=400,
-            detail="Use the dedicated lead conversion endpoint",
+            detail="Close an opportunity as won to convert this lead",
         )
 
     if current_status == target_status:
@@ -331,6 +332,12 @@ def update_lead_status(
             status_code=403,
             detail="Only managers can reopen unqualified leads",
         )
+
+    if current_status == "qualified" and db.scalar(
+        select(Opportunity.id).where(Opportunity.lead_id == lead.id,
+                                     Opportunity.stage.in_(("discovery", "proposal", "negotiation", "closed_won")))
+    ):
+        raise HTTPException(409, "Resolve the open deal or convert the winning deal first")
 
     lead.status = target_status
 

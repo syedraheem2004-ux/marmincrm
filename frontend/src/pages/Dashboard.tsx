@@ -1,7 +1,8 @@
-
 import { useNavigate } from "react-router-dom";
 
 import {
+  Workflow,
+  Handshake,
   Building2,
   Users,
   TrendingUp,
@@ -12,50 +13,54 @@ import {
   UserCircle,
 } from "lucide-react";
 
+import { Insights } from "./Insights";
+import { visibleModule } from "../utils/visibleModule";
 import Sidebar from "../components/Sidebar";
-import { useAuth } from "../context/AuthContext";
+import { useAuth } from "../context/useAuth";
 
 import "./Dashboard.css";
 
 const modules = [
   {
+    title: "Customer Operations",
+    description: "EmaraTax, shared email, learning, production readiness and subscriptions.",
+    icon: Workflow,
+    path: "/operations",
+  },
+  {
     title: "Customer Accounts",
-    description:
-      "Manage customer profiles, company information and ERP systems.",
+    description: "Manage customer profiles, company information and ERP systems.",
     icon: Building2,
-    available: true,
     path: "/accounts",
   },
   {
     title: "Lead Management",
-    description:
-      "Capture prospects, assign leads and manage sales activities.",
+    description: "Capture prospects, assign leads and manage sales activities.",
     icon: Users,
-    available: true,
     path: "/leads",
   },
   {
     title: "Sales Pipeline",
-    description:
-      "Track opportunities, negotiations and sales performance.",
+    description: "Track opportunities, negotiations and sales performance.",
     icon: TrendingUp,
-    available: false,
     path: "/pipeline",
   },
   {
+    title: "Customer Success",
+    description: "Convert wins, review contacts and prepare customer briefs.",
+    icon: Handshake,
+    path: "/success",
+  },
+  {
     title: "Customer Onboarding",
-    description:
-      "Manage integration requirements, testing and go-live readiness.",
+    description: "Manage integration requirements, testing and go-live readiness.",
     icon: ClipboardList,
-    available: false,
     path: "/onboarding",
   },
   {
     title: "Support Tickets",
-    description:
-      "Track customer issues and support requests.",
+    description: "Track customer issues and support requests.",
     icon: Headphones,
-    available: false,
     path: "/support",
   },
 ];
@@ -85,11 +90,12 @@ export default function Dashboard() {
           <h1>Welcome, {user?.full_name || "Employee"}</h1>
 
           <p>
-            Manage customer relationships, sales operations
-            and integration workflows from one workspace.
+            Manage customer relationships, sales operations and integration workflows from one
+            workspace.
           </p>
         </section>
 
+        <Insights />
         <div className="crm-profile-grid">
           <article className="crm-profile-card">
             <UserCircle size={25} />
@@ -122,49 +128,29 @@ export default function Dashboard() {
         </div>
 
         <div className="crm-module-grid">
-          {modules.map((module) => {
-            const Icon = module.icon;
+          {modules
+            .filter((item) => visibleModule(item.path, user?.role))
+            .map((module) => {
+              const Icon = module.icon;
 
-            return (
-              <article
-                className="crm-module-card"
-                key={module.title}
-              >
-                <div className="crm-module-icon">
-                  <Icon size={25} />
-                </div>
+              return (
+                <article className="crm-module-card" key={module.title}>
+                  <div className="crm-module-icon">
+                    <Icon size={25} />
+                  </div>
 
-                <h3>{module.title}</h3>
-                <p>{module.description}</p>
+                  <h3>{module.title}</h3>
+                  <p>{module.description}</p>
 
-                {module.available ? (
-                  <button
-                    onClick={() => navigate(module.path)}
-                    style={{
-                      background: "#2563eb",
-                      color: "#ffffff",
-                      border: "none",
-                      borderRadius: "8px",
-                      padding: "10px 16px",
-                      fontWeight: 600,
-                      cursor: "pointer",
-                    }}
-                  >
+                  <button className="module-open" onClick={() => navigate(module.path)}>
                     Open Module
                   </button>
-                ) : (
-                  <span className="crm-module-status">
-                    Coming Soon
-                  </span>
-                )}
-              </article>
-            );
-          })}
+                </article>
+              );
+            })}
         </div>
 
-        <footer className="crm-footer">
-          Marmin Connect · Internal CRM Portfolio Prototype
-        </footer>
+        <footer className="crm-footer">Marmin Connect · Internal CRM Portfolio Prototype</footer>
       </main>
     </div>
   );

@@ -288,7 +288,7 @@ def create_opportunity(
         select(Opportunity.id)
         .where(
             Opportunity.lead_id == lead.id,
-            Opportunity.stage.in_(OPEN_STAGES),
+            Opportunity.stage.in_((*OPEN_STAGES, "closed_won")),
         )
         .limit(1)
     )
@@ -298,8 +298,7 @@ def create_opportunity(
         raise HTTPException(
             status_code=409,
             detail=(
-                "This lead already has "
-                "an open opportunity"
+                "This lead has an open deal or a win awaiting conversion"
             ),
         )
 
@@ -621,6 +620,10 @@ def update_opportunity_stage(
 
         return opportunity
 
+    if target_stage == "closed_won":
+        lead = db.get(Lead, opportunity.lead_id, with_for_update=True)
+        if lead.status != "qualified" or lead.converted_account_id is not None:
+            raise HTTPException(409, "A qualified, unconverted lead is required")
     opportunity.stage = target_stage
 
     opportunity.probability = (

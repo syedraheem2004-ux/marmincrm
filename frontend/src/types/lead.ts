@@ -107,3 +107,28 @@ export const LEAD_PRIORITY_LABELS: Record<LeadPriority, string> = {
   medium: "Medium",
   high: "High",
 };
+
+export function getAllowedStatuses(
+  status: LeadStatus,
+  isManager: boolean
+): LeadStatus[] {
+  switch (status) {
+    case "new":
+      return ["contacted", "unqualified"];
+
+    case "contacted":
+      return ["qualified", "unqualified"];
+
+    case "qualified":
+      return ["contacted", "unqualified"];
+
+    case "unqualified":
+      return isManager ? ["contacted"] : [];
+
+    case "converted":
+      return [];
+
+    default:
+      return [];
+  }
+}

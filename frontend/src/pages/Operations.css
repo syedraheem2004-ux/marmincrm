@@ -1,0 +1,156 @@
+.pipeline-area {
+  flex: 1;
+  min-width: 0;
+}
+.operations {
+  max-width: 1000px;
+  overflow-wrap: anywhere;
+}
+.operations h1 {
+  font-size: 28px;
+  font-weight: 700;
+}
+.operations h2 {
+  font-size: 19px;
+  font-weight: 600;
+}
+.operations p {
+  margin: 10px 0 18px;
+  white-space: pre-wrap;
+  color: #475569;
+}
+.operations article,
+.operations form {
+  margin: 18px 0;
+  padding: 22px;
+  background: white;
+  border: 1px solid #dbe4ef;
+  border-radius: 14px;
+}
+.operations label {
+  display: block;
+  font-weight: 600;
+}
+.operations :is(select, input, textarea) {
+  display: block;
+  width: 100%;
+  padding: 10px;
+  border: 1px solid #bccadb;
+  border-radius: 8px;
+  font-weight: 400;
+  margin: 6px 0 16px;
+}
+.module-open,
+.operations button {
+  background: #1d4ed8;
+  color: white;
+  border-radius: 8px;
+  padding: 10px 16px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.operations button:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+.operations strong {
+  color: #166534;
+  margin-right: 16px;
+}
+.operations [role="alert"],
+.pipeline-area > [role="alert"] {
+  color: #b91c1c;
+  padding: 12px;
+}
+
+.operations fieldset {
+  border: 0;
+  padding: 0;
+  min-width: 0;
+}
+.operations :is(details, section),
+.metrics details {
+  margin: 12px 0;
+  padding: 16px;
+  background: white;
+  border: 1px solid #dbe4ef;
+  border-radius: 12px;
+}
+.operations summary,
+.metrics summary {
+  color: #204581;
+  cursor: pointer;
+  font-weight: 600;
+}
+.operations input[type="checkbox"] {
+  display: inline;
+  width: auto;
+  margin-right: 8px;
+}
+.operations h3,
+.metrics h2 {
+  margin: 20px 0 12px;
+  font-weight: 700;
+  font-size: 20px;
+}
+.operations small,
+.numbers small {
+  color: #526686;
+}
+.metrics {
+  margin-bottom: 26px;
+}
+.metrics p {
+  margin-top: 12px;
+  font-size: 14px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.numbers {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(118px, 1fr));
+}
+.numbers article {
+  padding: 18px;
+  border: 1px solid #dbe4ef;
+  border-radius: 12px;
+  background: #fff;
+}
+.numbers small,
+.report-scroll th {
+  text-transform: capitalize;
+}
+.numbers strong {
+  display: block;
+  margin-top: 6px;
+  font-size: 26px;
+  color: #173d78;
+}
+.report-scroll {
+  overflow: auto;
+  margin-top: 14px;
+}
+.report-scroll table {
+  width: 100%;
+  text-align: left;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+.report-scroll :is(th, td) {
+  padding: 10px;
+  border-bottom: 1px solid #e1e9f1;
+  white-space: nowrap;
+}
+@media (max-width: 768px) {
+  .crm-layout {
+    flex-direction: column;
+  }
+  .operations {
+    width: 100%;
+    padding: 16px;
+  }
+  .operations form {
+    padding: 12px;
+  }
+}

@@ -1,0 +1,50 @@
+name: marmin-connect
+services:
+  db:
+    image: postgres:15
+    environment:
+      POSTGRES_DB: marmin_crm
+      POSTGRES_USER: crm
+      POSTGRES_PASSWORD: ${CRM_DB_PASSWORD:?Set a new container database password}
+    volumes:
+      - crm_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U crm -d marmin_crm"]
+      interval: 5s
+      timeout: 4s
+      retries: 20
+  api:
+    build: ./backend
+    environment: &api_env
+      APP_ENV: container
+      DB_HOST: db
+      DB_USER: crm
+      DB_NAME: marmin_crm
+      DB_PASSWORD: ${CRM_DB_PASSWORD:?Set a new container database password}
+      JWT_SECRET_KEY: ${CRM_JWT_KEY:?Set a random JWT key}
+    command: ["sh", "-ec", "python -m alembic upgrade head && python -m app.scripts.seed_roles && exec python -m uvicorn app.main:app --host 0.0.0.0 --port 8000"]
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/health/database', timeout=3)"]
+      interval: 5s
+      timeout: 4s
+      retries: 20
+  worker:
+    build: ./backend
+    environment: *api_env
+    command: ["python", "-m", "app.scripts.operations_worker"]
+    restart: on-failure
+    depends_on:
+      api:
+        condition: service_healthy
+  web:
+    build: ./frontend
+    ports:
+      - "127.0.0.1:8080:80"
+    depends_on:
+      api:
+        condition: service_healthy
+volumes:
+  crm_data:

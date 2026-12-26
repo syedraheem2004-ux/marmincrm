@@ -1,11 +1,8 @@
-
-
 from sqlalchemy import create_engine
 from sqlalchemy.engine import URL
 from sqlalchemy.orm import sessionmaker
 
 from app.core.config import settings
-
 
 DATABASE_URL = URL.create(
     drivername="postgresql+psycopg",
@@ -13,21 +10,25 @@ DATABASE_URL = URL.create(
     password=settings.DB_PASSWORD,
     host=settings.DB_HOST,
     port=settings.DB_PORT,
-    database=settings.DB_NAME
+    database=settings.DB_NAME,
+    query={"sslmode": "verify-full", "sslrootcert": "system", "connect_timeout": "10"}
+    if settings.APP_ENV == "staging"
+    else {},
 )
 
 
 engine = create_engine(
     DATABASE_URL,
-    pool_pre_ping=True
+    pool_pre_ping=True,
+    **(
+        {"pool_size": 3, "max_overflow": 2, "pool_recycle": 240}
+        if settings.APP_ENV == "staging"
+        else {}
+    ),
 )
 
 
-SessionLocal = sessionmaker(
-    autocommit=False,
-    autoflush=False,
-    bind=engine
-)
+SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 
 def get_db():

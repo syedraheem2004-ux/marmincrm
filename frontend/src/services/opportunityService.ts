@@ -1,3 +1,4 @@
+import { apiOrigin } from "./origin";
 
 import axios from "axios";
 
@@ -12,10 +13,7 @@ import type {
 } from "../types/opportunity";
 
 // Backend base URL
-const API_BASE_URL = (
-  import.meta.env.VITE_API_URL ||
-  "http://127.0.0.1:8000"
-).replace(/\/+$/, "");
+const API_BASE_URL = apiOrigin;
 
 // Opportunity API endpoint
 const OPPORTUNITY_ENDPOINT =

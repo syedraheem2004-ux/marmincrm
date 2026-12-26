@@ -1,3 +1,4 @@
+import { apiOrigin } from "./origin";
 
 import axios from "axios";
 import { getToken } from "./authService";
@@ -12,8 +13,7 @@ import type {
   LeadStats,
 } from "../types/lead";
 
-const API_URL =
-  import.meta.env.VITE_API_URL || "http://127.0.0.1:8000";
+const API_URL = apiOrigin;
 
 const leadApi = axios.create({
   baseURL: `${API_URL}/api/v1/leads`,

@@ -16,30 +16,7 @@ interface LeadStatusFormProps {
   onUnauthorized: () => void;
 }
 
-export function getAllowedStatuses(
-  status: LeadStatus,
-  isManager: boolean
-): LeadStatus[] {
-  switch (status) {
-    case "new":
-      return ["contacted", "unqualified"];
-
-    case "contacted":
-      return ["qualified", "unqualified"];
-
-    case "qualified":
-      return ["contacted", "unqualified"];
-
-    case "unqualified":
-      return isManager ? ["contacted"] : [];
-
-    case "converted":
-      return [];
-
-    default:
-      return [];
-  }
-}
+import { getAllowedStatuses } from "../types/lead";
 
 export default function LeadStatusForm({
   lead,

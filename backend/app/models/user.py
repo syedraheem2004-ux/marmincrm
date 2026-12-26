@@ -43,6 +43,8 @@ class User(Base):
         nullable=False
     )
 
+    session_version: Mapped[int] = mapped_column(server_default="0")
+
     is_active: Mapped[bool] = mapped_column(
         Boolean,
         default=True,

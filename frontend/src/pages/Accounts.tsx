@@ -27,7 +27,7 @@ import {
 import Sidebar from "../components/Sidebar";
 import AccountForm from "../components/AccountForm";
 
-import { useAuth } from "../context/AuthContext";
+import { useAuth } from "../context/useAuth";
 
 import {
   getAccounts,
@@ -134,10 +134,9 @@ function Accounts() {
   useEffect(() => {
     let cancelled = false;
 
-    setLoading(true);
-    setError("");
-
     const timer = window.setTimeout(async () => {
+      setLoading(true);
+      setError("");
       try {
         const [result, statistics] =
           await Promise.all([

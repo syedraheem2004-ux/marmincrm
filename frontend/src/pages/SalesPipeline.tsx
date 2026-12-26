@@ -59,6 +59,8 @@ import {
 import "./SalesPipeline.css";
 import "./PipelineFilters.css";
 
+import {api} from "../services/workspace";
+
 interface SalesPipelineProps {
   token: string;
   userId: number;
@@ -274,10 +276,12 @@ export default function SalesPipeline({
   );
 
   useEffect(() => {
-    void loadPipeline();
-
+    // Cancel scheduled loads and invalidate responses for previous filters.
+    const timer = window.setTimeout(() => void loadPipeline(), 0);
+    const invalidate = () => { requestId.current += 1; };
     return () => {
-      requestId.current++;
+      window.clearTimeout(timer);
+      invalidate();
     };
   }, [loadPipeline]);
 
@@ -319,13 +323,24 @@ export default function SalesPipeline({
       owner.full_name;
   }
 
+  // Refresh eligibility after saves and stage transitions, including paged-out deals.
+  const [eligible,setEligible]=useState<number[]>([]);
+  useEffect(()=>{
+    if (!canCreate) return;
+    const controller=new AbortController();
+    api.get<number[]>("/eligible-leads",{signal:controller.signal})
+      .then(({data})=>{if(!controller.signal.aborted)setEligible(data);})
+      .catch(e=>{if(!controller.signal.aborted)handleError(e);});
+    return ()=>controller.abort();
+  },[canCreate,opportunities,handleError]);
+
   // Only authorized employees can create opportunities.
   // Sales Executives can only select their own qualified leads.
   // Duplicate open opportunities are checked by the backend.
   const availableLeads = leads.filter(
     (lead) =>
       canCreate &&
-      lead.status === "qualified" &&
+      lead.status === "qualified" && eligible.includes(lead.id) &&
       (
         userRole !== "Sales Executive" ||
         lead.owner_id === userId

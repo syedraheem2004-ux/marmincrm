@@ -28,7 +28,7 @@ def verify_password(
 
 
 # Generate a JWT access token
-def create_access_token(user_id: int) -> str:
+def create_access_token(user_id: int, version: int = 0) -> str:
 
     now = datetime.now(timezone.utc)
 
@@ -40,6 +40,7 @@ def create_access_token(user_id: int) -> str:
         "sub": str(user_id),
         "iat": now,
         "exp": expiration,
+        "ver": version,
         "type": "access"
     }
 

@@ -59,7 +59,7 @@ def login(
             detail="No role assigned"
         )
 
-    access_token = create_access_token(user.id)
+    access_token = create_access_token(user.id, user.session_version)
 
     return LoginResponse(
         access_token=access_token,

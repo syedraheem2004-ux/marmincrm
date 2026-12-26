@@ -1,0 +1,466 @@
+from datetime import datetime, timedelta, timezone
+from typing import Literal
+
+from app.database.connection import get_db
+from app.dependencies.auth import get_current_user
+from app.models import Account, Role, User, WorkItem
+from app.routers.success import DB, Employee, Input, require, role, rows
+from app.services.opportunity_service import SALES_ROLES
+from fastapi import APIRouter, Depends, HTTPException, Response, UploadFile
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+router = APIRouter(prefix="/api/v1", tags=["Customer operations"])
+Kind = Literal["onboarding", "support"]
+STEPS = {
+    "onboarding": ["Requirements", "Integration", "Testing", "Live"],
+    "support": ["Open", "In progress", "Resolved"],
+}
+ENGINEERS = {"onboarding": "Implementation Engineer", "support": "Support Engineer"}
+
+
+class Request(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    account_id: int = Field(gt=0)
+    title: str = Field(min_length=2, max_length=200)
+    details: str = Field(max_length=5000, default="")
+    priority: Literal["low", "normal", "high", "urgent"] = "normal"
+    category: str = Field("General", min_length=1, max_length=100)
+    assignee: int | None = Field(None, gt=0)
+    deadline: AwareDatetime | None = None
+
+
+class Progress(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    status: str
+    note: str = Field("", max_length=3000)
+
+
+def authorize(kind: Kind, user: User, db: Session):
+    role = db.get(Role, user.role_id)
+    if not role or role.name not in ("Super Admin", "Account Manager", ENGINEERS[kind]):
+        raise HTTPException(403, "Insufficient permissions")
+
+
+@router.get("/sales-owners")
+def owners(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    if db.get(Role, user.role_id).name not in ("Super Admin", "Sales Manager"):
+        raise HTTPException(403, "Managers only")
+    return (
+        db.execute(
+            select(User.id, User.full_name, User.is_active, Role.name.label("role"))
+            .join(Role)
+            .where(User.is_active, Role.name.in_(SALES_ROLES))
+            .order_by(User.full_name)
+        )
+        .mappings()
+        .all()
+    )
+
+
+SLA = {"urgent": 2, "high": 8, "normal": 24, "low": 72}
+CHECKS = {
+    "Requirements": {
+        "Requirement": [
+            "Customer handover",
+            "ERP systems",
+            "API method and invoice format",
+        ]
+    },
+    "Integration": {
+        "ERP": ["Access", "Master data and VAT mapping", "Invoice mapping"],
+        "API": [
+            "Authentication configured",
+            "Connectivity",
+            "Invoice endpoint",
+            "Webhook and error handling",
+        ],
+    },
+    "Testing": {
+        "Test": [
+            "Valid invoice",
+            "Invalid invoice",
+            "Incorrect VAT",
+            "Credit note",
+            "Duplicate invoice",
+            "Authentication",
+            "Webhook delivery",
+            "Error recovery",
+        ],
+        "Readiness": [
+            "Production configuration",
+            "Connectivity and final invoice",
+            "Monitoring enabled",
+        ],
+    },
+}
+APPROVALS = ["QA review", "Customer acceptance", "Go-live authorization"]
+
+
+def visible(db, user, kind):
+    name = role(db, user)
+    return name in ("Super Admin", "Management", "Account Manager", ENGINEERS[kind])
+
+
+def get_item(db, user, kind, key, change=True):
+    require(visible(db, user, kind))
+    item = db.get(WorkItem, key, with_for_update=change)
+    require(item and item.kind == kind, "Record not found", 404)
+    if change:
+        authorize(kind, user, db)
+        if role(db, user) == ENGINEERS[kind]:
+            require(item.assignee in (None, user.id), "Assigned to another engineer")
+    return item
+
+
+def record(
+    db,
+    item,
+    user,
+    kind,
+    label,
+    result,
+    note="",
+    responsible=None,
+    due=None,
+    expected=None,
+):
+    item.updated_at = func.now()
+    return rows(
+        db,
+        """INSERT INTO work_events(item_id,actor,kind,label,result,note,responsible,due_at,expected)
+        VALUES(:i,:a,:k,:l,:r,:n,:responsible,:due,:expected) RETURNING id""",
+        i=item.id,
+        a=user.id,
+        k=kind,
+        l=label,
+        r=result,
+        n=note,
+        responsible=responsible,
+        due=due,
+        expected=expected,
+    )[0]["id"]
+
+
+def timeline(db, key):
+    return rows(
+        db,
+        """SELECT e.*,u.full_name,d.id document_id,d.filename FROM work_events e
+        JOIN users u ON u.id=e.actor LEFT JOIN documents d ON d.event_id=e.id
+        WHERE e.item_id=:i ORDER BY e.id""",
+        i=key,
+    )
+
+
+def pending(stage, events):
+    latest = {(e.kind, e.label): e for e in events}
+    required = {
+        (kind, name)
+        for kind, labels in CHECKS.get(stage, {}).items()
+        for name in labels
+    }
+    required.update(k for k in latest if k[0] in CHECKS.get(stage, {}))
+    missing = [
+        label
+        for kind, label in sorted(required)
+        if (kind, label) not in latest
+        or latest[kind, label].result not in ("Done", "Pass")
+    ]
+    if stage == "Testing":
+        last_change = max(
+            (e.id for e in events if e.kind in ("Test", "Readiness", "Schedule")),
+            default=0,
+        )
+        missing += [
+            label
+            for label in APPROVALS
+            if ("Approval", label) not in latest
+            or latest["Approval", label].id <= last_change
+        ]
+    return missing
+
+
+def assign(db, item, target, user):
+    owner = db.get(User, target)
+    require(
+        owner and owner.is_active and role(db, owner) == ENGINEERS[item.kind],
+        "Select an active engineer in this department",
+        422,
+    )
+    item.assignee = target
+    record(db, item, user, "Assignment", "Engineer", str(target), owner.full_name)
+
+
+@router.get("/work/{kind}")
+def listing(kind: Kind, db: DB, user: Employee):
+    require(visible(db, user, kind))
+    items = rows(
+        db,
+        """SELECT w.*,a.company_name,u.full_name engineer,
+        coalesce(w.completed_at, now())>w.deadline overdue FROM work_items w
+        JOIN accounts a ON a.id=w.account_id LEFT JOIN users u ON u.id=w.assignee
+        WHERE w.kind=:kind ORDER BY w.updated_at DESC,w.id DESC""",
+        kind=kind,
+    )
+    staff = rows(
+        db,
+        """SELECT u.id,u.full_name FROM users u JOIN roles r ON r.id=u.role_id
+        WHERE u.is_active AND r.name=:name ORDER BY u.full_name""",
+        name=ENGINEERS[kind],
+    )
+    return dict(
+        steps=STEPS[kind],
+        items=items,
+        engineers=staff,
+        checks=CHECKS,
+        approvals=APPROVALS,
+    )
+
+
+@router.post("/work/{kind}", status_code=201)
+def create(kind: Kind, data: Request, db: DB, user: Employee):
+    authorize(kind, user, db)
+    account = db.get(Account, data.account_id, with_for_update=True)
+    require(
+        account and account.status != "inactive", "Select a non-archived account", 409
+    )
+    if kind == "onboarding":
+        require(
+            account.status == "prospect", "Only prospects can start onboarding", 409
+        )
+        account.status = "onboarding"
+    item = WorkItem(
+        **data.model_dump(), kind=kind, created_by=user.id, status=STEPS[kind][0]
+    )
+    if kind == "support":
+        item.deadline = datetime.now(timezone.utc) + timedelta(hours=SLA[item.priority])
+    db.add(item)
+    db.flush()
+    record(db, item, user, "Status", "Created", item.status)
+    if data.assignee:
+        assign(db, item, data.assignee, user)
+    db.commit()
+    return {"id": item.id, "status": item.status}
+
+
+@router.get("/work/{kind}/{key}")
+def detail(kind: Kind, key: int, db: DB, user: Employee):
+    item = get_item(db, user, kind, key, False)
+    events = timeline(db, key)
+    return dict(events=events, pending=pending(item.status, events))
+
+
+class Event(Input):
+    expected: str | None = Field(None, max_length=1000)
+    kind: Literal[
+        "Comment",
+        "Assignment",
+        "Requirement",
+        "ERP",
+        "API",
+        "Test",
+        "Readiness",
+        "Approval",
+        "Schedule",
+        "Escalation",
+        "Monitoring",
+    ]
+    label: str = Field("Update", min_length=1, max_length=200)
+    result: str = Field("Recorded", min_length=1, max_length=80)
+    note: str = Field("", max_length=3000)
+    assignee: int | None = Field(None, gt=0)
+    deadline: AwareDatetime | None = None
+
+
+@router.post("/work/{kind}/{key}/events")
+def update(kind: Kind, key: int, data: Event, db: DB, user: Employee):
+    action = data.kind
+    item = get_item(db, user, kind, key, False)
+    if (
+        action in CHECKS.get(item.status, {})
+        and role(db, user) == ENGINEERS[kind]
+        and item.assignee != user.id
+    ):
+        db.refresh(item, with_for_update=True)
+        previous = next(
+            (
+                e
+                for e in reversed(timeline(db, key))
+                if e.kind == action and e.label == data.label
+            ),
+            None,
+        )
+        require(
+            previous and previous.responsible == user.id,
+            "Task assigned to another engineer",
+        )
+        data.assignee = user.id
+    else:
+        db.refresh(item, with_for_update=True)
+        item = get_item(db, user, kind, key)
+    require(
+        item.status not in ("Resolved", "Live") or action in ("Comment", "Monitoring"),
+        "Work already complete",
+        409,
+    )
+    if action == "Assignment":
+        require(data.assignee, "Engineer required", 422)
+        assign(db, item, data.assignee, user)
+    else:
+        if action == "Comment":
+            require(data.note, "Comment required", 422)
+        elif action == "Escalation":
+            require(
+                kind == "support" and data.note, "Provide an escalation reason", 422
+            )
+            item.escalated = True
+        elif action == "Monitoring":
+            require(
+                item.status == "Live" and data.note,
+                "Record results after activation",
+                409,
+            )
+        elif action == "Schedule":
+            require(
+                kind == "onboarding" and data.deadline, "Activation time required", 422
+            )
+            item.deadline = data.deadline
+            data.note = data.deadline.isoformat()
+        elif action == "Approval":
+            require(role(db, user) in ("Super Admin", "Account Manager"))
+            todo = pending(item.status, timeline(db, key))
+            require(
+                item.status == "Testing"
+                and item.deadline
+                and todo
+                and todo[0] == data.label
+                and data.label in APPROVALS
+                and data.note
+                and all(label in APPROVALS for label in todo),
+                "Complete tests, schedule activation and record approvals in order",
+                409,
+            )
+            data.result = "Approved"
+        else:
+            require(data.label not in APPROVALS, "Reserved approval name", 422)
+            require(action in CHECKS.get(item.status, {}), "Wrong project stage", 409)
+            choices = (
+                ("Pass", "Fail") if action == "Test" else ("Started", "Blocked", "Done")
+            )
+            require(
+                data.result in choices and data.note,
+                "Provide outcome and supporting details",
+                422,
+            )
+        responsible = None
+        if action in CHECKS.get(item.status, {}):
+            responsible = data.assignee or item.assignee
+            engineer = db.get(User, responsible) if responsible else None
+            require(
+                engineer
+                and engineer.is_active
+                and role(db, engineer) == ENGINEERS[kind],
+                "Assign an active implementation engineer",
+                422,
+            )
+            if action == "Test":
+                require(data.expected, "Record the expected outcome", 422)
+        record(
+            db,
+            item,
+            user,
+            action,
+            data.label,
+            data.result,
+            data.note,
+            responsible,
+            data.deadline,
+            data.expected,
+        )
+    db.commit()
+    return {"status": item.status}
+
+
+@router.post("/work/{kind}/{key}/evidence/{event_id}")
+def upload(
+    kind: Kind, key: int, event_id: int, file: UploadFile, db: DB, user: Employee
+):
+    get_item(db, user, kind, key)
+    content = file.file.read(2_097_153)
+    require(0 < len(content) <= 2_097_152, "Evidence limit is 2 MiB", 413)
+    name = (file.filename or "evidence")[:180]
+    result = rows(
+        db,
+        """INSERT INTO documents(event_id,filename,content)
+        SELECT id,:name,:data FROM work_events WHERE item_id=:i AND id=:e AND NOT EXISTS
+        (SELECT 1 FROM documents WHERE event_id=:e) RETURNING id""",
+        name=name,
+        data=content,
+        i=key,
+        e=event_id,
+    )
+    require(result, "Unknown event or evidence already attached", 409)
+    db.commit()
+    return result[0]
+
+
+@router.get("/work/{kind}/{key}/evidence/{document}")
+def download(kind: Kind, key: int, document: int, db: DB, user: Employee):
+    get_item(db, user, kind, key, False)
+    files = rows(
+        db,
+        """SELECT content FROM documents d JOIN work_events e ON e.id=d.event_id
+        WHERE e.item_id=:i AND d.id=:d""",
+        i=key,
+        d=document,
+    )
+    require(files, "Evidence not found", 404)
+    return Response(
+        bytes(files[0].content),
+        media_type="application/octet-stream",
+        headers={
+            "Content-Disposition": "attachment",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
+@router.patch("/work/{kind}/{key}")
+def advance(kind: Kind, key: int, data: Progress, db: DB, user: Employee):
+    item = get_item(db, user, kind, key)
+    steps = STEPS[kind]
+    require(
+        data.status in steps
+        and steps.index(data.status) == steps.index(item.status) + 1,
+        "Invalid or outdated status change",
+        409,
+    )
+    if kind == "onboarding":
+        account = db.get(Account, item.account_id, with_for_update=True)
+        engineer = db.get(User, item.assignee) if item.assignee else None
+        require(
+            account.status == "onboarding"
+            and engineer
+            and engineer.is_active
+            and role(db, engineer) == ENGINEERS[kind],
+            "Assign an engineer before advancing",
+            409,
+        )
+        todo = pending(item.status, timeline(db, key))
+        require(not todo, "Outstanding: " + ", ".join(todo), 409)
+        if data.status == "Live":
+            require(
+                item.deadline and item.deadline <= datetime.now(timezone.utc),
+                "Activation must be scheduled and due",
+                409,
+            )
+            account.status = "active"
+    elif data.status == "Resolved":
+        require(data.note.strip(), "Resolution notes required", 422)
+    if data.status == steps[-1]:
+        item.completed_at = datetime.now(timezone.utc)
+    item.status = data.status
+    record(db, item, user, "Status", "Stage", data.status, data.note)
+    db.commit()
+    return {"id": item.id, "status": item.status}

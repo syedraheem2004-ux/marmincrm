@@ -1,0 +1,53 @@
+name: Staging checks
+on:
+  push:
+    branches: [staging]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: marmin-staging
+  cancel-in-progress: true
+jobs:
+  verify:
+    if: github.event.repository.private == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      APP_ENV: test
+      DB_PASSWORD: unused
+      JWT_SECRET_KEY: synthetic-only-not-used-outside-ci
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "26"
+      - name: Install locked dependencies
+        run: |
+          python -m pip install -r backend/requirements.txt
+          python -m pip check
+          npm ci --prefix frontend
+          echo "$(pg_config --bindir)" >> "$GITHUB_PATH"
+          google-chrome --version
+      - name: Frontend
+        working-directory: frontend
+        run: |
+          npm run lint
+          npm test
+          npm run build
+      - name: API and Chrome on disposable PostgreSQL
+        working-directory: backend
+        run: |
+          python -m unittest discover -s tests -v
+          python -m app.scripts.test_opportunity_schemas
+          python -m app.scripts.test_opportunity_service
+          python tests/integration.py --browser --uat
+      - name: Build staging image without publishing
+        run: |
+          docker build -t marmin-uat .
+          docker run --rm --entrypoint python marmin-uat -c 'from pathlib import Path; assert Path("static/index.html").exists() and not Path(".env").exists()'

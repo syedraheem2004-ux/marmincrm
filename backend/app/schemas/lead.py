@@ -235,7 +235,7 @@ class LeadStatusUpdate(BaseModel):
 
         if value == LeadStatus.CONVERTED:
             raise ValueError(
-                "Use the dedicated lead conversion endpoint"
+                "Close an opportunity as won to convert this lead"
             )
 
         return value

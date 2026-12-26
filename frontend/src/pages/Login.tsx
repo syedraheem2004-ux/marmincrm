@@ -4,7 +4,7 @@ import { useState } from "react";
 import type { FormEvent } from "react";
 import axios from "axios";
 import { useNavigate } from "react-router-dom";
-import { useAuth } from "../context/AuthContext";
+import { useAuth } from "../context/useAuth";
 
 import {
     Eye,
@@ -205,6 +205,9 @@ function Login() {
                     </div>
 
                     <h2>Welcome back</h2>
+                    {import.meta.env.VITE_API_URL === "same-origin" && (
+                        <p role="note">Staging environment. Use synthetic test data only.</p>
+                    )}
 
                     <p className="login-subtitle">
                         Sign in to access your business workspace.
@@ -306,18 +309,7 @@ function Login() {
 
                         </div>
 
-                        {/* Remember Me */}
-                        <div className="remember-row">
-
-                            <label>
-                                <input
-                                    type="checkbox"
-                                    disabled
-                                />
-                                <span>Remember me</span>
-                            </label>
-
-                        </div>
+                        <p className="remember-row">Your session is limited to this browser tab.</p>
 
                         {/* Authentication Message */}
                         {message && (

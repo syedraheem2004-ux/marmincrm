@@ -1,0 +1,24 @@
+services:
+  - type: web
+    name: marmin-connect-uat
+    runtime: docker
+    branch: staging
+    plan: free
+    autoDeployTrigger: "off"
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    envVars:
+      - key: APP_ENV
+        value: staging
+      - key: DB_NAME
+        value: marmin_uat
+      - key: DB_HOST
+        sync: false
+      - key: DB_USER
+        sync: false
+      - key: DB_PASSWORD
+        sync: false
+      - key: JWT_SECRET_KEY
+        generateValue: true
+      - key: UAT_ADMIN_PASSWORD
+        sync: false

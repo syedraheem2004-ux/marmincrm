@@ -1,3 +1,4 @@
+import { apiOrigin } from "./origin";
 import axios from "axios";
 import { getToken } from "./authService";
 
@@ -11,10 +12,7 @@ import type {
 } from "../types/account";
 
 const api = axios.create({
-  baseURL: `${
-    import.meta.env.VITE_API_URL ||
-    "http://127.0.0.1:8000"
-  }/api/v1/accounts`,
+  baseURL: `${apiOrigin}/api/v1/accounts`,
   timeout: 15000,
 });
 

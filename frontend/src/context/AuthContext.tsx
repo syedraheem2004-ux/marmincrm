@@ -1,7 +1,6 @@
 ﻿
 import {
-    createContext,
-    useContext,
+    useCallback,
     useState,
     useEffect,
 } from "react";
@@ -16,18 +15,7 @@ import {
     getCurrentUser,
 } from "../services/authService";
 
-interface AuthContextType {
-    user: User | null;
-    setUser: (user: User | null) => void;
-    isAuthenticated: boolean;
-    isLoading: boolean;
-    login: (email: string, password: string) => Promise<void>;
-    logout: () => void;
-}
-
-const AuthContext = createContext<AuthContextType | undefined>(
-    undefined
-);
+import { AuthContext } from "./useAuth";
 
 export const AuthProvider = ({
     children,
@@ -63,10 +51,10 @@ export const AuthProvider = ({
         setUser(response.user);
     };
 
-    const logout = () => {
+    const logout = useCallback(() => {
         logoutUser();
         setUser(null);
-    };
+    }, []);
 
     return (
         <AuthContext.Provider
@@ -82,16 +70,4 @@ export const AuthProvider = ({
             {children}
         </AuthContext.Provider>
     );
-};
-
-export const useAuth = () => {
-    const context = useContext(AuthContext);
-
-    if (!context) {
-        throw new Error(
-            "useAuth must be used within AuthProvider"
-        );
-    }
-
-    return context;
 };

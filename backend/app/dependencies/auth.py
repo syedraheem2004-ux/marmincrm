@@ -1,31 +1,26 @@
-
 import jwt
-
-from fastapi import Depends, HTTPException
-from fastapi.security import (
-    HTTPBearer,
-    HTTPAuthorizationCredentials
-)
-from sqlalchemy.orm import Session
-
 from app.core.config import settings
 from app.database.connection import get_db
-from app.models.user import User
 from app.models.role import Role
-
+from app.models.user import User
+from fastapi import Depends, HTTPException, Request
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from sqlalchemy import text
+from sqlalchemy.orm import Session
 
 security = HTTPBearer(auto_error=False)
 
 
 def get_current_user(
+    request: Request,
     credentials: HTTPAuthorizationCredentials = Depends(security),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
 ):
 
     unauthorized = HTTPException(
         status_code=401,
         detail="Invalid or expired access token",
-        headers={"WWW-Authenticate": "Bearer"}
+        headers={"WWW-Authenticate": "Bearer"},
     )
 
     if credentials is None:
@@ -36,9 +31,7 @@ def get_current_user(
             credentials.credentials,
             settings.JWT_SECRET_KEY,
             algorithms=[settings.JWT_ALGORITHM],
-            options={
-                "require": ["sub", "exp", "iat", "type"]
-            }
+            options={"require": ["sub", "exp", "iat", "type"]},
         )
 
         if payload.get("type") != "access":
@@ -54,26 +47,37 @@ def get_current_user(
 
     user = db.get(User, user_id)
 
-    if user is None or not user.is_active:
+    if (
+        user is None
+        or not user.is_active
+        or payload.get("ver", 0) != user.session_version
+    ):
         raise unauthorized
 
+    if db.get(Role, user.role_id).name in (
+        "Platform Trainer",
+        "Training Manager",
+    ) and not (
+        request.url.path.startswith("/api/v1/ops/")
+        or request.url.path == "/api/v1/auth/me"
+    ):
+        raise HTTPException(403, "Training workspace only")
+    db.execute(
+        text("SELECT set_config('crm.actor', :actor, true)"), {"actor": str(user.id)}
+    )
     return user
 
 
 def require_roles(*allowed_roles):
 
     def check_role(
-        current_user: User = Depends(get_current_user),
-        db: Session = Depends(get_db)
+        current_user: User = Depends(get_current_user), db: Session = Depends(get_db)
     ):
 
         role = db.get(Role, current_user.role_id)
 
         if role is None or role.name not in allowed_roles:
-            raise HTTPException(
-                status_code=403,
-                detail="Insufficient permissions"
-            )
+            raise HTTPException(status_code=403, detail="Insufficient permissions")
 
         return current_user
 

@@ -1,32 +1,9 @@
-# React + TypeScript + Vite
+# Marmin Connect frontend
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+See the [project setup and verification guide](../README.md) for backend setup, environment variables, role permissions and the Chrome integration test.
 
-Currently, two official plugins are available:
+See [Customer Operations](../OPERATIONS.md) for roles, workflow setup and simulation limits.
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+Run `npm.cmd ci` on first setup, then `npm.cmd run dev -- --port 5173 --strictPort`. Set VITE_API_URL in frontend/.env.local only if the backend origin differs from http://127.0.0.1:8000.
 
-## React Compiler
-
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the Oxlint configuration
-
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `tsrs` and editing `.oxlintrc.json`:
-
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
-```
-
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+Use `npm.cmd test` for opportunity permissions, `npm.cmd run lint` for static analysis and `npm.cmd run build` for type checking and production assets.

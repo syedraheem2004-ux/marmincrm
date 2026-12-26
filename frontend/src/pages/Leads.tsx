@@ -30,11 +30,10 @@ import {
 import Sidebar from "../components/Sidebar";
 import LeadForm from "../components/LeadForm";
 
-import LeadStatusForm, {
-  getAllowedStatuses,
-} from "../components/LeadStatusForm";
+import LeadStatusForm from "../components/LeadStatusForm";
+import { getAllowedStatuses } from "../types/lead";
 
-import { useAuth } from "../context/AuthContext";
+import { useAuth } from "../context/useAuth";
 
 import {
   getLeads,
@@ -140,10 +139,9 @@ export default function Leads() {
   useEffect(() => {
     let cancelled = false;
 
-    setLoading(true);
-    setError("");
-
     const timer = window.setTimeout(async () => {
+      setLoading(true);
+      setError("");
       try {
         const parsedOwner = Number(ownerFilter);
 

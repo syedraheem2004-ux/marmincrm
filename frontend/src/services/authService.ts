@@ -1,9 +1,8 @@
+import { apiOrigin } from "./origin";
 
 import axios from "axios";
 
-const API_URL = `${
-    import.meta.env.VITE_API_URL || "http://127.0.0.1:8000"
-}/api/v1/auth`;
+const API_URL = `${apiOrigin}/api/v1/auth`;
 
 // Login response from FastAPI
 interface LoginResponse {

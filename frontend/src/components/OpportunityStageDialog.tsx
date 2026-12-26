@@ -213,7 +213,7 @@ export default function OpportunityStageDialog({
                   The opportunity will be recorded
                   as successfully won. Its value
                   will be included in closed-won
-                  revenue statistics.
+                  revenue statistics. Then use Customer Success to link or create the account.
                 </span>
               </div>
             )}
