@@ -1,3 +1,4 @@
+import certifi
 from sqlalchemy import create_engine
 from sqlalchemy.engine import URL
 from sqlalchemy.orm import sessionmaker
@@ -11,7 +12,7 @@ DATABASE_URL = URL.create(
     host=settings.DB_HOST,
     port=settings.DB_PORT,
     database=settings.DB_NAME,
-    query={"sslmode": "verify-full", "sslrootcert": "system", "connect_timeout": "10"}
+    query={"sslmode": "verify-full", "sslrootcert": certifi.where(), "connect_timeout": "10"}
     if settings.APP_ENV == "staging"
     else {},
 )
