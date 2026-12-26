@@ -437,7 +437,7 @@ def main():
             "-l",
             str(Path(folder) / "log"),
             "-o",
-            "-h 127.0.0.1 -p " + dbport,
+            "-h 127.0.0.1 -p " + dbport + (f" -k '{folder}'" if os.name=="posix" else ""),
             "-w",
             "start",
         )
