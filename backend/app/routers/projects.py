@@ -1,0 +1,440 @@
+"""Internal tracking only. No credentials or provider calls."""
+
+from collections import Counter
+from datetime import date, datetime, timezone
+from typing import Literal
+from fastapi import APIRouter, HTTPException, UploadFile, Response, Body
+from pydantic import EmailStr, Field, ValidationError, model_validator
+from sqlalchemy import select, text
+from sqlalchemy.exc import IntegrityError
+
+from app.models import User, WorkItem
+from app.models.lifecycle import contacts
+from app.routers.success import Contact, contact, owns
+from app.models.projects import projects as table
+from app.routers.operations import directory
+from app.routers.success import DB, Employee, Input, require, role
+from app.services.operations import AREAS, ADMIN, scope
+from app.services.project_sheet import HEADERS, KEYS, read_sheet, export_sheet
+
+router = APIRouter(prefix="/api/v1/projects", tags=["Projects"])
+STEPS = [
+    "Created",
+    "Requirements",
+    "Gap Analysis",
+    "Sandbox",
+    "Integration",
+    "UAT",
+    "Production readiness",
+    "Go-live",
+    "Completed",
+]
+TAX = ["Registered", "Awaiting taxpayer", "ASP selected", "LINKED", "COMPLETED"]
+BILL = {"onboarded", "scope", "volume", "service", "renewal"}
+PRIVATE = {"entities", "org_id"}
+CORE = {ADMIN, "Account Manager", "Implementation Engineer", "Sales Manager"}
+
+
+class Entity(Input):
+    name: str = Field(min_length=1, max_length=160)
+    tin: str = Field(pattern=r"^[0-9]{10}$")
+    trn: str | None = Field(None, pattern=r"^[0-9]{15}$")
+    emirate: str = Field(min_length=1, max_length=60)
+    registered_email: EmailStr
+    tax_email: EmailStr | None = None
+    peppol: str = Field(default="", max_length=100)
+    bp_id: str = Field(default="", max_length=100)
+    state: Literal[
+        "Registered", "Awaiting taxpayer", "ASP selected", "LINKED", "COMPLETED"
+    ] = "Registered"
+
+    @model_validator(mode="after")
+    def numbers(self):
+        if self.trn and not self.trn.startswith(self.tin):
+            raise ValueError("VAT TRN must start with the TIN")
+        return self
+
+
+class Project(Input):
+    model_config = {"str_max_length": 500}
+    code: str = Field(pattern=r"^[A-Za-z0-9_.-]{1,80}$")
+    name: str = Field(min_length=1)
+    scope: int = Field(ge=0, default=0)
+    onboarded: int = Field(ge=0, default=0)
+    volume: int | None = Field(None, ge=0)
+    integration: str = ""
+    channel: str = ""
+    bd: str = ""
+    size: str = ""
+    industry: str = ""
+    contact: str = ""
+    phone: str = ""
+    service: str = ""
+    status: str = "On Track"
+    team: str = ""
+    functional: str = ""
+    erp: str = ""
+    handler: str = ""
+    phase: str = "Created"
+    sandbox: Literal["Yes", "No", ""] = ""
+    estimated: date | None = None
+    production: Literal["Yes", "No", ""] = ""
+    live: date | None = None
+    renewal: date | None = None
+    project_type: str = ""
+    manager_id: int | None = Field(None, gt=0)
+    org_id: str = ""
+    training: bool = False
+    unmatched: int = Field(0, ge=0)
+    entities: list[Entity] = Field(default_factory=list, max_length=1000)
+
+    @model_validator(mode="after")
+    def counts(self):
+        if len({e.tin for e in self.entities}) != len(self.entities):
+            raise ValueError("Duplicate entity TIN")
+        if self.entities:
+            actual = sum(e.state == "COMPLETED" for e in self.entities)
+            if (
+                self.onboarded != actual + self.unmatched
+                or len(self.entities) + self.unmatched > self.scope
+            ):
+                raise ValueError("Reconcile imported count with completed entities")
+        if max(len(self.entities), self.onboarded) > self.scope:
+            raise ValueError("Entity count exceeds contracted scope")
+        return self
+
+
+def validate(values):
+    try:
+        return Project.model_validate(values).model_dump(mode="json")
+    except ValidationError as exc:
+        raise HTTPException(
+            422, "; ".join(str(e["loc"]) + " " + e["msg"] for e in exc.errors())
+        )
+
+
+def permissions(name):
+    read = set(Project.model_fields)
+    write = (
+        {"name", "project_type", "phase", "status", "team", "estimated"}
+        if name in CORE
+        else set()
+    )
+    if name in (ADMIN, "Account Manager"):
+        write.add("manager_id")
+    if name in CORE:
+        write |= set(KEYS[5:18]) - BILL
+    for area, fields in [
+        ("tax", PRIVATE),
+        ("billing", BILL),
+        ("training", {"training"}),
+        ("production", {"sandbox", "production", "live"}),
+    ]:
+        if name == ADMIN or name in AREAS[area]:
+            write |= fields
+        elif area == "tax" or area == "billing" and name != "Management":
+            read -= fields - {"scope", "onboarded"}
+    if name not in CORE and name != "Management":
+        read -= {"contact", "phone"}
+    return read, write
+
+
+def visible(db, user):
+    customers = directory(db, user)["accounts"]
+    records = db.execute(
+        select(table)
+        .where(table.c.account_id.in_([a.id for a in customers]))
+        .order_by(table.c.code)
+    ).all()
+    return customers, records
+
+
+def present(record, read):
+    values = record.payload
+    result = {k: v for k, v in values.items() if k in read}
+    if not result.get("entities"):
+        result["unmatched"] = values.get("onboarded", 0)
+    if result.get("renewal"):
+        result["remaining"] = (
+            date.fromisoformat(result["renewal"]) - date.today()
+        ).days
+    return dict(
+        **result,
+        account_id=record.account_id,
+        version=record.version,
+        history=values["history"],
+        tasks=values.get("tasks", []),
+    )
+
+
+@router.get("")
+def listing(db: DB, user: Employee):
+    customers, records = visible(db, user)
+    name = role(db, user)
+    read, write = permissions(name)
+    employees = (
+        db.execute(
+            select(User.id, User.full_name)
+            .where(User.is_active)
+            .order_by(User.full_name)
+        )
+        .mappings()
+        .all()
+        if "manager_id" in write
+        else []
+    )
+    return dict(
+        employees=employees,
+        me=user.id,
+        accounts=customers,
+        records=[present(r, read) for r in records],
+        fields=dict(zip(KEYS, HEADERS)),
+        editable=sorted(write),
+        manage=name in (ADMIN, "Account Manager"),
+        phases=STEPS,
+        states=TAX,
+    )
+
+
+class Change(Input):
+    code: str
+    account_id: int
+    version: int = 0
+    fields: dict = Field(default_factory=dict)
+    note: str = Field(default="", max_length=300)
+    task: str = Field(default="", max_length=200)
+    done: int | None = Field(None, ge=0)
+
+
+@router.post("")
+def save(
+    db: DB, user: Employee, changes: list[Change] = Body(min_length=1, max_length=1000)
+):
+    name = role(db, user)
+    _, write = permissions(name)
+    require(write)
+    require(len({c.code for c in changes}) == len(changes), "Duplicate project", 422)
+    try:
+        if any("org_id" in c.fields for c in changes):
+            db.execute(text("SELECT pg_advisory_xact_lock(610035)"))
+        for change in sorted(changes, key=lambda c: (c.account_id, c.code)):
+            account = scope(db, user, change.account_id, "reports", False)
+            old = db.execute(
+                select(table).filter_by(code=change.code).with_for_update()
+            ).first()
+            require(
+                (old.version if old else 0) == change.version
+                and (not old or old.account_id == account.id),
+                "Project ID taken or stale. Refresh and retry.",
+                409,
+            )
+            require(old or name in (ADMIN, "Account Manager"))
+            require(set(change.fields) <= write)
+            before = old.payload.copy() if old else {}
+            history = before.pop("history", [])
+            tasks = before.pop("tasks", [])
+            fields = change.fields.copy()
+            if "entities" in fields:
+                require(
+                    account.country.strip().lower()
+                    in ("uae", "ae", "united arab emirates", "u.a.e."),
+                    "EmaraTax requires a UAE account",
+                    422,
+                )
+                require(
+                    isinstance(fields["entities"], list)
+                    and all(isinstance(e, dict) for e in fields["entities"]),
+                    "Invalid entities",
+                    422,
+                )
+                require(
+                    len(fields["entities"]) >= len(before.get("entities", [])),
+                    "Existing entities must be retained",
+                    422,
+                )
+                count = sum(e.get("state") == "COMPLETED" for e in fields["entities"])
+                # Reconcile previously reported totals as named records arrive.
+                previous = sum(
+                    e["state"] == "COMPLETED" for e in before.get("entities", [])
+                )
+                unmatched = max(0, before.get("onboarded", 0) - max(count, previous))
+                fields["unmatched"] = unmatched
+                fields["onboarded"] = count + unmatched
+            payload = validate({**before, **fields, "code": change.code})
+            if "manager_id" in fields and payload["manager_id"]:
+                person = db.get(User, payload["manager_id"])
+                require(person and person.is_active, "Choose an active employee", 422)
+            if "org_id" in fields:
+                org = payload["org_id"]
+                require(
+                    not before.get("org_id") or org == before["org_id"],
+                    "Existing organization IDs cannot be reassigned",
+                    409,
+                )
+                if org:
+                    registered = table.c.payload["org_id"].astext
+                    conflict = db.scalar(
+                        select(table.c.code)
+                        .where(
+                            ((registered == org) & (table.c.account_id != account.id))
+                            | (
+                                (registered != "")
+                                & (registered != org)
+                                & (table.c.account_id == account.id)
+                            )
+                        )
+                        .limit(1)
+                    )
+                    require(
+                        not conflict,
+                        "Organization ID conflicts with account mapping",
+                        409,
+                    )
+            if payload["phase"].lower() in ("go-live", "completed", "live") and (
+                {"phase", "live", "training", "production", "onboarded", "scope"}
+                & fields.keys()
+            ):
+                require(
+                    payload["production"] == "Yes"
+                    and payload["live"]
+                    and date.fromisoformat(payload["live"]) <= date.today()
+                    and payload["training"]
+                    and payload["onboarded"] == payload["scope"]
+                    and payload["scope"] > 0,
+                    "Confirm training, entity completion, production access and go-live date first",
+                    422,
+                )
+            if change.task:
+                tasks.append(dict(title=change.task, done=False))
+            if change.done is not None:
+                require(change.done < len(tasks), "Unknown task", 422)
+                tasks[change.done]["done"] = True
+            history.insert(
+                0,
+                dict(
+                    at=datetime.now(timezone.utc).isoformat(),
+                    by=user.full_name,
+                    action=", ".join(k for k in fields if before.get(k) != payload[k])
+                    if old
+                    else "Created",
+                    note=change.note
+                    or change.task
+                    or ("Task completed" if change.done is not None else ""),
+                ),
+            )
+            payload.update(history=history, tasks=tasks)
+            values = dict(payload=payload, version=change.version + 1)
+            if old:
+                db.execute(table.update().filter_by(code=change.code).values(**values))
+            else:
+                db.execute(
+                    table.insert().values(
+                        code=change.code, account_id=account.id, **values
+                    )
+                )
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, "Project conflict")
+    return {"saved": len(changes)}
+
+
+@router.get("/accounts/{key}")
+def profile(key: int, db: DB, user: Employee):
+    account = scope(db, user, key, "reports", False)
+    name = role(db, user)
+    editor = owns(db, user, account)
+    person = db.get(User, account.owner_id) if account.owner_id else None
+    work = select(
+        WorkItem.id,
+        WorkItem.title,
+        WorkItem.status,
+        WorkItem.kind,
+        WorkItem.project_code,
+    ).filter_by(account_id=key)
+    if name not in (ADMIN, "Management", "Account Manager"):
+        work = work.where(
+            WorkItem.kind
+            == {
+                "Support Engineer": "support",
+                "Implementation Engineer": "onboarding",
+            }.get(name, "")
+        )
+    return dict(
+        owner=person.full_name if person else "Unassigned",
+        industry=account.industry,
+        erp=account.erp_system,
+        work=db.execute(work).mappings().all(),
+        editor=editor,
+        contacts=db.execute(select(contacts).filter_by(account_id=key)).mappings().all()
+        if editor or name == "Management"
+        else [],
+    )
+
+
+@router.post("/accounts/{key}/contacts")
+def add_contact(key: int, data: Contact, db: DB, user: Employee):
+    return contact(key, data, db, user)
+
+
+@router.post("/preview")
+def preview(db: DB, user: Employee, file: UploadFile, account_id: int):
+    require(role(db, user) in (ADMIN, "Account Manager"))
+    scope(db, user, account_id, "reports", False)
+    raw = file.file.read(4000001)
+    require(len(raw) <= 4000000, "File exceeds 4 MB", 413)
+    try:
+        rows = list(read_sheet(raw))
+    except Exception as exc:
+        raise HTTPException(
+            422, str(exc) if isinstance(exc, ValueError) else "Invalid XLSX"
+        )
+    require(0 < len(rows) <= 1000, "Expected 1–1000 records", 422)
+    counts = Counter(row.get("code") for _, row in rows)
+    current = {
+        r.code: r
+        for r in db.execute(select(table).where(table.c.code.in_(counts.keys())))
+    }
+    result = []
+    for n, row in rows:
+        code = row.get("code")
+        old = current.get(code)
+        try:
+            require(code and counts[code] == 1, "Missing or duplicate project ID", 422)
+            require(
+                not old or old.account_id == account_id,
+                "ID belongs to another account",
+                409,
+            )
+            prior = (
+                {k: v for k, v in old.payload.items() if k in Project.model_fields}
+                if old
+                else {}
+            )
+            values = validate({**prior, **row})
+            result.append(
+                dict(
+                    row=n,
+                    change=dict(
+                        account_id=account_id,
+                        code=code,
+                        version=old.version if old else 0,
+                        fields={k: values[k] for k in row if k != "code"},
+                        note="Workbook import",
+                    ),
+                )
+            )
+        except HTTPException as exc:
+            result.append(dict(row=n, error=exc.detail))
+    return result
+
+
+@router.get("/export")
+def export(db: DB, user: Employee):
+    require(role(db, user) in (ADMIN, "Account Manager"))
+    _, records = visible(db, user)
+    read, _ = permissions(role(db, user))
+    return Response(
+        export_sheet([present(r, read) for r in records]),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    )

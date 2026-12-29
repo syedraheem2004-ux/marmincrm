@@ -1,0 +1,271 @@
+body {
+  margin: 0;
+  background: #f2f5fa;
+  color: #152d4c;
+  font:
+    15px/1.5 Inter,
+    system-ui,
+    sans-serif;
+}
+.ac-layout,
+.crm-layout {
+  display: block !important;
+}
+.crm-main,
+.desk {
+  margin: auto;
+  padding: clamp(14px, 2.5vw, 40px);
+  max-width: 1580px;
+  min-width: 0;
+}
+.mast,
+.desk,
+.mast *,
+.desk * {
+  box-sizing: border-box;
+}
+.mast {
+  background: white;
+  box-shadow: 0 2px 9px #17375b12;
+  border-bottom: 3px solid #2563eb;
+}
+.brand,
+.mast nav,
+.desk .tools,
+.desk .path {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.brand {
+  background: #102a49;
+  color: white;
+  padding: 12px 3%;
+  flex-wrap: wrap;
+}
+.brand > a {
+  color: white;
+  text-decoration: none;
+}
+.brand > a:first-child {
+  font-size: 18px;
+  font-weight: 650;
+}
+.brand b {
+  padding: 4px 9px;
+  background: #2563eb;
+  border-radius: 8px;
+}
+.mast nav,
+.desk .path,
+.desk .gridbox,
+.desk .board {
+  overflow: auto;
+}
+.mast nav {
+  padding: 0 2%;
+  gap: 0;
+}
+.mast nav a,
+.desk .tools a,
+.desk .path span {
+  padding: 12px 16px;
+  white-space: nowrap;
+  text-decoration: none;
+  color: #244260;
+  font-weight: 550;
+}
+.mast nav a.active,
+.desk .tools a.current {
+  background: #e9f1ff;
+  color: #124fbb;
+  box-shadow: inset 0 3px #2563eb;
+}
+.lookup {
+  position: relative;
+  margin: auto;
+  flex: 1;
+  max-width: 590px;
+  min-width: 185px;
+}
+.lookup > div {
+  position: absolute;
+  top: 100%;
+  background: white;
+  width: 100%;
+  z-index: 15;
+  box-shadow: 0 6px 20px #132f5640;
+}
+.lookup a {
+  display: block;
+  padding: 10px;
+}
+.lookup input,
+.desk input:not([type="checkbox"]),
+.desk select {
+  padding: 9px 12px;
+  border: 1px solid #c4d2e3;
+  border-radius: 6px;
+  color: #163557;
+  background: white;
+  max-width: 100%;
+  font: inherit;
+}
+.lookup input,
+.desk .fields :is(input, select) {
+  width: 100%;
+}
+.desk :is(button, summary, th),
+.brand button {
+  cursor: pointer;
+  font-weight: 600;
+}
+.desk button,
+.brand button {
+  padding: 9px 15px;
+  border: none;
+  border-radius: 6px;
+  background: #205ad3;
+  color: white;
+  font-size: 14px;
+}
+.desk button:disabled {
+  opacity: 0.48;
+  cursor: default;
+}
+.desk h1,
+.desk h2,
+.desk h3 {
+  font-weight: 650;
+  margin: 0 0 16px;
+}
+.desk h1 {
+  font-size: 27px;
+}
+.desk h2 {
+  font-size: 19px;
+}
+.desk a,
+.lookup a,
+.ac-main a {
+  color: #165cc2;
+  text-decoration: none;
+}
+.desk .panel {
+  display: block;
+  background: white;
+  padding: 20px;
+  border: 1px solid #dce4ee;
+  border-radius: 10px;
+  min-width: 0;
+  margin-bottom: 14px;
+  overflow-wrap: anywhere;
+  box-shadow: 0 3px 6px #1a437007;
+}
+.desk .metrics,
+.desk .split,
+.desk .fields {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr));
+}
+.desk .split {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 480px), 1fr));
+}
+.desk .fields {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+  align-items: end;
+}
+.desk .fields label,
+.desk .fields b {
+  display: block;
+  font-size: 14px;
+}
+.desk .metrics strong {
+  display: block;
+  font-size: 30px;
+  color: #102a49;
+}
+.desk .bar {
+  display: grid;
+  grid-template-columns: 40% 1fr 8%;
+  gap: 8px;
+  align-items: center;
+  margin: 12px 0;
+}
+.desk progress {
+  width: 100%;
+  accent-color: #2563eb;
+}
+.desk .tools {
+  flex-wrap: wrap;
+  margin: 12px 0;
+}
+.desk .board {
+  display: flex;
+  gap: 12px;
+}
+.desk .board > div {
+  min-width: 225px;
+  background: #f1f5fc;
+  padding: 12px;
+}
+.desk .path {
+  background: #eff4fb;
+  margin: 18px 0;
+}
+.desk .path span.current {
+  color: white;
+  background: #1e5ccf;
+}
+.desk table {
+  border-collapse: collapse;
+  width: 100%;
+  text-align: left;
+}
+.desk th,
+.desk td {
+  border-bottom: 1px solid #dde4ed;
+  padding: 12px;
+  min-width: 92px;
+}
+.desk td input:not([type="checkbox"]) {
+  min-width: 125px;
+}
+.desk th {
+  background: #f0f5fa;
+  resize: horizontal;
+  overflow: auto;
+  font-size: 13px;
+}
+.desk tr:hover,
+.lookup a:hover {
+  background: #f4f8ff;
+}
+.desk summary,
+.desk p {
+  margin: 12px 0;
+}
+.desk [role="alert"] {
+  padding: 10px;
+  background: #fff3d8;
+  color: #693800;
+}
+@media (max-width: 680px) {
+  .lookup {
+    order: 5;
+    min-width: 100%;
+  }
+  .brand span {
+    display: none;
+  }
+  .desk .panel {
+    padding: 12px;
+  }
+  .desk .tools {
+    gap: 5px;
+  }
+  .desk .tools a {
+    padding: 8px;
+  }
+}

@@ -1,116 +1,88 @@
-import { NavLink, useNavigate } from "react-router-dom";
-
-import {
-  Workflow,
-  Handshake,
-  Settings,
-  LayoutDashboard,
-  Building2,
-  Users,
-  TrendingUp,
-  ClipboardList,
-  Headphones,
-  LogOut,
-  UserCircle,
-} from "lucide-react";
-
+import { Link, NavLink } from "react-router-dom";
+import { useState } from "react";
 import { useAuth } from "../context/useAuth";
-import "./Sidebar.css";
+import { useData } from "../services/workspace";
+import type { Workspace } from "../pages/Desk";
 
-import { visibleModule } from "../utils/visibleModule";
-const activeModules = [
-  { name: "Customer Operations", path: "/operations", icon: Workflow },
-  {
-    name: "Dashboard",
-    path: "/dashboard",
-    icon: LayoutDashboard,
-  },
-  {
-    name: "Customer Accounts",
-    path: "/accounts",
-    icon: Building2,
-  },
-  {
-    name: "Lead Management",
-    path: "/leads",
-    icon: Users,
-  },
-
-  {
-    name: "Sales Pipeline",
-    path: "/pipeline",
-    icon: TrendingUp,
-  },
-  { name: "Customer Success", path: "/success", icon: Handshake },
-  { name: "Administration", path: "/administration", icon: Settings },
-  {
-    name: "Customer Onboarding",
-    path: "/onboarding",
-    icon: ClipboardList,
-  },
-  {
-    name: "Support Tickets",
-    path: "/support",
-    icon: Headphones,
-  },
-];
-
-export default function Sidebar() {
+export default function Sidebar({ workspace }: { workspace?: Workspace }) {
   const { user, logout } = useAuth();
-  const navigate = useNavigate();
-
-  const handleLogout = () => {
-    logout();
-    navigate("/login", { replace: true });
+  const [q, set] = useState("");
+  const { data } = useData<Workspace>("/projects");
+  const d = workspace ?? data;
+  const match = (s: string) => s.toLowerCase().includes(q.toLowerCase());
+  const role = user?.role || "";
+  const trainer = role.includes("Train");
+  const menus = {
+    dashboard: "Home",
+    ...(!trainer && { accounts: "Accounts" }),
+    projects: "Projects",
+    ...([
+      "Super Admin",
+      "Implementation Engineer",
+      "Account Manager",
+      "Management",
+    ].includes(role) && { onboarding: "Onboarding" }),
+    ...([
+      "Super Admin",
+      "Sales Manager",
+      "Account Manager",
+      "Management",
+    ].includes(role) && { billing: "Billing" }),
+    ...([
+      "Super Admin",
+      "Support Engineer",
+      "Account Manager",
+      "Management",
+    ].includes(role) && { support: "Cases" }),
+    ...(role !== "Management" && { operations: "Shared email" }),
+    reports: "Reports",
+    ...(role === "Super Admin" && { administration: "Administration" }),
   };
-
   return (
-    <aside className="mc-sidebar">
-      <div className="mc-brand">
-        <div className="mc-brand-icon">M</div>
-
-        <div>
-          <strong>MARMIN</strong>
-          <small>CONNECT</small>
+    <div className="mast">
+      <div className="brand">
+        <Link to="/dashboard">
+          <b>M</b> Marmin Connect
+        </Link>
+        <div className="lookup">
+          <input
+            aria-label="Global search"
+            placeholder="Search accounts and projects"
+            value={q}
+            onChange={(e) => set(e.target.value)}
+          />
+          {q && (
+            <div onClick={() => set("")}>
+              {d?.accounts
+                .filter((a) => match(a.company_name))
+                .slice(0, 6)
+                .map((a) => (
+                  <Link key={a.id} to={"/projects?account=" + a.id}>
+                    Account · {a.company_name}
+                  </Link>
+                ))}
+              {d?.records
+                .filter((p) => match(p.code + " " + p.name))
+                .slice(0, 6)
+                .map((p) => (
+                  <Link key={p.code} to={"/projects?id=" + p.code}>
+                    {p.code} · {p.name}
+                  </Link>
+                ))}
+            </div>
+          )}
         </div>
+        <Link to="/dashboard#alerts">Alerts</Link>
+        <span>{user?.full_name}</span>
+        <button onClick={logout}>Sign out</button>
       </div>
-
-      <div className="mc-menu-label">WORKSPACE</div>
-
-      <nav className="mc-navigation">
-        {activeModules
-          .filter((item) => visibleModule(item.path, user?.role))
-          .map((item) => {
-            const Icon = item.icon;
-
-            return (
-              <NavLink
-                key={item.path}
-                to={item.path}
-                className={({ isActive }) => `mc-nav-link ${isActive ? "active" : ""}`}
-              >
-                <Icon size={19} />
-                <span>{item.name}</span>
-              </NavLink>
-            );
-          })}
+      <nav>
+        {Object.entries(menus).map(([path, title]) => (
+          <NavLink key={path} to={"/" + path}>
+            {title}
+          </NavLink>
+        ))}
       </nav>
-
-      <div className="mc-sidebar-bottom">
-        <div className="mc-user">
-          <UserCircle size={32} />
-
-          <div>
-            <strong>{user?.full_name || "Employee"}</strong>
-            <small>{user?.role || "Workspace User"}</small>
-          </div>
-        </div>
-
-        <button className="mc-logout" onClick={handleLogout}>
-          <LogOut size={18} />
-          <span>Logout</span>
-        </button>
-      </div>
-    </aside>
+    </div>
   );
 }

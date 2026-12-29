@@ -1,12 +1,11 @@
 from datetime import datetime, timedelta, timezone
 from typing import Literal
 
-from app.database.connection import get_db
-from app.dependencies.auth import get_current_user
+from app.models.projects import projects
 from app.models import Account, Role, User, WorkItem
 from app.routers.success import DB, Employee, Input, require, role, rows
-from app.services.opportunity_service import SALES_ROLES
-from fastapi import APIRouter, Depends, HTTPException, Response, UploadFile
+
+from fastapi import APIRouter, HTTPException, Response, UploadFile
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -15,7 +14,14 @@ router = APIRouter(prefix="/api/v1", tags=["Customer operations"])
 Kind = Literal["onboarding", "support"]
 STEPS = {
     "onboarding": ["Requirements", "Integration", "Testing", "Live"],
-    "support": ["Open", "In progress", "Resolved"],
+    "support": [
+        "New",
+        "Assigned",
+        "In progress",
+        "Awaiting customer",
+        "Resolved",
+        "Closed",
+    ],
 }
 ENGINEERS = {"onboarding": "Implementation Engineer", "support": "Support Engineer"}
 
@@ -23,6 +29,7 @@ ENGINEERS = {"onboarding": "Implementation Engineer", "support": "Support Engine
 class Request(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     account_id: int = Field(gt=0)
+    project_code: str | None = Field(None, max_length=80)
     title: str = Field(min_length=2, max_length=200)
     details: str = Field(max_length=5000, default="")
     priority: Literal["low", "normal", "high", "urgent"] = "normal"
@@ -41,22 +48,6 @@ def authorize(kind: Kind, user: User, db: Session):
     role = db.get(Role, user.role_id)
     if not role or role.name not in ("Super Admin", "Account Manager", ENGINEERS[kind]):
         raise HTTPException(403, "Insufficient permissions")
-
-
-@router.get("/sales-owners")
-def owners(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    if db.get(Role, user.role_id).name not in ("Super Admin", "Sales Manager"):
-        raise HTTPException(403, "Managers only")
-    return (
-        db.execute(
-            select(User.id, User.full_name, User.is_active, Role.name.label("role"))
-            .join(Role)
-            .where(User.is_active, Role.name.in_(SALES_ROLES))
-            .order_by(User.full_name)
-        )
-        .mappings()
-        .all()
-    )
 
 
 SLA = {"urgent": 2, "high": 8, "normal": 24, "low": 72}
@@ -107,6 +98,8 @@ def get_item(db, user, kind, key, change=True):
     require(visible(db, user, kind))
     item = db.get(WorkItem, key, with_for_update=change)
     require(item and item.kind == kind, "Record not found", 404)
+    if role(db, user) == "Account Manager":
+        require(db.get(Account, item.account_id).owner_id == user.id)
     if change:
         authorize(kind, user, db)
         if role(db, user) == ENGINEERS[kind]:
@@ -200,8 +193,10 @@ def listing(kind: Kind, db: DB, user: Employee):
         """SELECT w.*,a.company_name,u.full_name engineer,
         coalesce(w.completed_at, now())>w.deadline overdue FROM work_items w
         JOIN accounts a ON a.id=w.account_id LEFT JOIN users u ON u.id=w.assignee
-        WHERE w.kind=:kind ORDER BY w.updated_at DESC,w.id DESC""",
+        WHERE w.kind=:kind AND (:unrestricted OR a.owner_id=:owner) ORDER BY w.updated_at DESC,w.id DESC""",
         kind=kind,
+        unrestricted=role(db, user) != "Account Manager",
+        owner=user.id,
     )
     staff = rows(
         db,
@@ -211,7 +206,9 @@ def listing(kind: Kind, db: DB, user: Employee):
     )
     return dict(
         steps=STEPS[kind],
-        items=items,
+        items=[
+            {**i, "status": "New" if i.status == "Open" else i.status} for i in items
+        ],
         engineers=staff,
         checks=CHECKS,
         approvals=APPROVALS,
@@ -225,6 +222,18 @@ def create(kind: Kind, data: Request, db: DB, user: Employee):
     require(
         account and account.status != "inactive", "Select a non-archived account", 409
     )
+    if data.project_code:
+        require(
+            db.scalar(
+                select(projects.c.code).filter_by(
+                    code=data.project_code, account_id=account.id
+                )
+            ),
+            "Select a project belonging to this account",
+            422,
+        )
+    if role(db, user) == "Account Manager":
+        require(account.owner_id == user.id)
     if kind == "onboarding":
         require(
             account.status == "prospect", "Only prospects can start onboarding", 409
@@ -300,7 +309,8 @@ def update(kind: Kind, key: int, data: Event, db: DB, user: Employee):
         db.refresh(item, with_for_update=True)
         item = get_item(db, user, kind, key)
     require(
-        item.status not in ("Resolved", "Live") or action in ("Comment", "Monitoring"),
+        item.status not in ("Resolved", "Live", "Closed")
+        or action in ("Comment", "Monitoring"),
         "Work already complete",
         409,
     )
@@ -430,9 +440,18 @@ def download(kind: Kind, key: int, document: int, db: DB, user: Employee):
 def advance(kind: Kind, key: int, data: Progress, db: DB, user: Employee):
     item = get_item(db, user, kind, key)
     steps = STEPS[kind]
+    current = "New" if item.status == "Open" else item.status
     require(
         data.status in steps
-        and steps.index(data.status) == steps.index(item.status) + 1,
+        and current in steps
+        and (
+            steps.index(data.status) == steps.index(current) + 1
+            or (
+                kind == "support"
+                and current == "In progress"
+                and data.status == "Resolved"
+            )
+        ),
         "Invalid or outdated status change",
         409,
     )
@@ -456,6 +475,8 @@ def advance(kind: Kind, key: int, data: Progress, db: DB, user: Employee):
                 409,
             )
             account.status = "active"
+    elif data.status == "Assigned":
+        require(item.assignee, "Assign an engineer first", 409)
     elif data.status == "Resolved":
         require(data.note.strip(), "Resolution notes required", 422)
     if data.status == steps[-1]:

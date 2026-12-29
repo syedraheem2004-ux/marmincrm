@@ -4,13 +4,6 @@ import Action from "../components/Action";
 import { api, dateTime, useData } from "../services/workspace";
 import { useAuth } from "../context/useAuth";
 
-type Row = Record<string, string | number>;
-interface Overview {
-  metrics: Row;
-  revenue?: Row[];
-  staff?: Row[];
-  sources?: Row[];
-}
 interface Employees {
   people: { id: number; full_name: string; email: string; role_id: number; is_active: boolean }[];
   roles: { id: number; name: string }[];
@@ -24,73 +17,6 @@ interface Employees {
     fields: string[];
   }[];
 }
-function Report({ title, rows }: { title: string; rows: Row[] }) {
-  return (
-    <details>
-      <summary>{title}</summary>
-      {rows.length ? (
-        <div className="report-scroll">
-          <table>
-            <thead>
-              <tr>
-                {Object.keys(rows[0]).map((k) => (
-                  <th key={k}>{k.replaceAll("_", " ")}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((row, i) => (
-                <tr key={i}>
-                  {Object.entries(row).map(([k, v]) => (
-                    <td key={k}>{v}</td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      ) : (
-        <p>No records yet.</p>
-      )}
-    </details>
-  );
-}
-export function Insights() {
-  const { data, error } = useData<Overview>("/overview", 60000);
-  const { data: alerts, error: alertError } = useData<{
-    notices: { category: string; summary: string; due: string }[];
-  }>("/alerts", 60000);
-  return (
-    <section className="metrics">
-      <h2>Business overview</h2>
-      {(error || alertError) && <p role="alert">{error || alertError}</p>}
-      <div className="numbers">
-        {Object.entries(data?.metrics ?? {}).map(([key, value]) => (
-          <article key={key}>
-            <small>{key.replaceAll("_", " ")}</small>
-            <strong>
-              {value}
-              {key === "conversion" ? "%" : ""}
-            </strong>
-          </article>
-        ))}
-      </div>
-      <details open={!!alerts?.notices.length}>
-        <summary>Action queue · {alerts?.notices.length ?? 0}</summary>
-        {alerts?.notices.map((a, i) => (
-          <p key={i}>
-            <b>{a.category}</b> · {a.summary} · {dateTime(a.due)}
-          </p>
-        ))}
-        {!alerts?.notices.length && <p>Nothing due right now.</p>}
-      </details>
-      {data?.revenue && <Report title="Monthly revenue by currency" rows={data.revenue} />}
-      {data?.staff && <Report title="Employee activity and SLA performance" rows={data.staff} />}
-      {data?.sources && <Report title="Acquisition by source" rows={data.sources} />}
-    </section>
-  );
-}
-
 export function Administration() {
   const { user } = useAuth();
   const { data, error, refresh } = useData<Employees>("/employees");
@@ -107,14 +33,14 @@ export function Administration() {
         <h1>Administration</h1>
         <article>
           <h2>Scheduled work</h2>
-          <p>Process approved local messages that are due and refresh customer signals.</p>
+          <p>Process approved local messages that are due.</p>
           <Action
             label="Run automation now"
             refresh={refresh}
             submit={async () => {
               setNotice("");
               const result = await api.post("/automation/run");
-              setNotice("Signals refreshed. Local deliveries completed: " + result.data.delivered);
+              setNotice("Local deliveries completed: " + result.data.delivered);
             }}
           />
         </article>

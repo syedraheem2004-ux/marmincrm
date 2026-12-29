@@ -1,4 +1,4 @@
-﻿import { Navigate, useLocation } from "react-router-dom";
+import { Navigate } from "react-router-dom";
 import type { ReactNode } from "react";
 import { useAuth } from "../context/useAuth";
 
@@ -10,7 +10,7 @@ interface ProtectedRouteProps {
 function ProtectedRoute({ children, allowedRoles }: ProtectedRouteProps) {
   const { user, isAuthenticated, isLoading } = useAuth();
 
-  const location = useLocation();
+
   // Wait for authentication verification
   if (isLoading) {
     return (
@@ -35,11 +35,6 @@ function ProtectedRoute({ children, allowedRoles }: ProtectedRouteProps) {
     return <Navigate to="/login" replace />;
   }
 
-  if (
-    ["Training Manager", "Platform Trainer"].includes(user.role) &&
-    location.pathname !== "/operations"
-  )
-    return <Navigate to="/operations?tab=training" replace />;
   // Check employee permissions
   if (allowedRoles && !allowedRoles.includes(user.role)) {
     return (

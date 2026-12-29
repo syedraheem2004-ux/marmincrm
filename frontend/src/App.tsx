@@ -1,47 +1,17 @@
 import { Routes, Route, Navigate } from "react-router-dom";
-
 import ProtectedRoute from "./components/ProtectedRoute";
-
 import Login from "./pages/Login";
-import Dashboard from "./pages/Dashboard";
 import Accounts from "./pages/Accounts";
-import Leads from "./pages/Leads";
-
-import { Pipeline, WorkQueue } from "./pages/Operations";
-
-import Success from "./pages/Success";
 import { Administration } from "./pages/Insights";
-
+import { WorkQueue } from "./pages/Operations";
 import Hub from "./pages/Hub";
-import Learner from "./pages/Learner";
-function App() {
+import Desk from "./pages/Desk";
+import "./desk.css";
+
+export default function App() {
   return (
     <Routes>
-      <Route
-        path="/operations"
-        element={
-          <ProtectedRoute>
-            <Hub />
-          </ProtectedRoute>
-        }
-      />
-      <Route path="/learn" element={<Learner />} />
-      <Route
-        path="/success"
-        element={
-          <ProtectedRoute
-            allowedRoles={[
-              "Super Admin",
-              "Sales Manager",
-              "Sales Executive",
-              "Account Manager",
-              "Management",
-            ]}
-          >
-            <Success />
-          </ProtectedRoute>
-        }
-      />
+      <Route path="/login" element={<Login />} />
       <Route
         path="/administration"
         element={
@@ -50,64 +20,23 @@ function App() {
           </ProtectedRoute>
         }
       />
-      <Route
-        path="/pipeline"
-        element={
-          <ProtectedRoute>
-            <Pipeline />
-          </ProtectedRoute>
-        }
-      />
-      <Route
-        path="/onboarding"
-        element={
-          <ProtectedRoute>
-            <WorkQueue key="onboarding" kind="onboarding" />
-          </ProtectedRoute>
-        }
-      />
-      <Route
-        path="/support"
-        element={
-          <ProtectedRoute>
-            <WorkQueue key="support" kind="support" />
-          </ProtectedRoute>
-        }
-      />
-      <Route path="/login" element={<Login />} />
-
-      <Route
-        path="/dashboard"
-        element={
-          <ProtectedRoute>
-            <Dashboard />
-          </ProtectedRoute>
-        }
-      />
-
-      <Route
-        path="/accounts"
-        element={
-          <ProtectedRoute>
-            <Accounts />
-          </ProtectedRoute>
-        }
-      />
-
-      <Route
-        path="/leads"
-        element={
-          <ProtectedRoute>
-            <Leads />
-          </ProtectedRoute>
-        }
-      />
-
-      <Route path="/" element={<Navigate to="/dashboard" replace />} />
-
-      <Route path="*" element={<Navigate to="/dashboard" replace />} />
+      {Object.entries({
+        accounts: <Accounts />,
+        operations: <Hub />,
+        onboarding: <WorkQueue kind="onboarding" key="onboarding" />,
+        support: <WorkQueue kind="support" key="support" />,
+        dashboard: <Desk />,
+        projects: <Desk />,
+        billing: <Desk />,
+        reports: <Desk />,
+      }).map(([path, page]) => (
+        <Route
+          key={path}
+          path={"/" + path}
+          element={<ProtectedRoute>{page}</ProtectedRoute>}
+        />
+      ))}
+      <Route path="*" element={<Navigate replace to="/dashboard" />} />
     </Routes>
   );
 }
-
-export default App;

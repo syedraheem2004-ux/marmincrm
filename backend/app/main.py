@@ -1,4 +1,3 @@
-
 import logging
 import os
 from fastapi.exceptions import RequestValidationError
@@ -18,9 +17,9 @@ from app.core.config import settings
 
 from app.database.connection import engine
 
-from app.routers import operations, communications, learning, revenue
+from app.routers import operations, communications, projects
 from app.routers.insights import router as insights_router
-from app.routers.success import router as success_router
+
 from app.routers.work import router as work_router
 from app.routers.auth import (
     router as auth_router,
@@ -32,14 +31,6 @@ from app.routers.admin import (
 
 from app.routers.accounts import (
     router as accounts_router,
-)
-
-from app.routers.leads import (
-    router as leads_router,
-)
-
-from app.routers.opportunities import (
-    router as opportunities_router,
 )
 
 
@@ -54,13 +45,15 @@ logger = logging.getLogger(__name__)
 # FASTAPI APPLICATION
 # ==========================================
 
-ui = "static" if settings.APP_ENV == "staging" else (os.getenv("TEST_UI") if settings.APP_ENV=="test" else None)
+ui = (
+    "static"
+    if settings.APP_ENV == "staging"
+    else (os.getenv("TEST_UI") if settings.APP_ENV == "test" else None)
+)
 app = FastAPI(
     openapi_url=None if ui else "/openapi.json",
     title=settings.APP_NAME,
-    description=(
-        "Internal CRM and Customer Onboarding System"
-    ),
+    description=("Internal CRM and Customer Onboarding System"),
     version=settings.APP_VERSION,
 )
 
@@ -68,6 +61,7 @@ app = FastAPI(
 # ==========================================
 # CORS CONFIGURATION
 # ==========================================
+
 
 @app.exception_handler(RequestValidationError)
 async def validation_error(request, exc):
@@ -78,10 +72,12 @@ async def validation_error(request, exc):
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[] if settings.APP_ENV=="staging" else [
+    allow_origins=[]
+    if settings.APP_ENV == "staging"
+    else [
         "http://localhost:5173",
         "http://127.0.0.1:5173",
-        *(["http://127.0.0.1:5189"] if settings.APP_ENV=="test" else []),
+        *(["http://127.0.0.1:5189"] if settings.APP_ENV == "test" else []),
     ],
     allow_credentials=True,
     allow_methods=["*"],
@@ -93,6 +89,7 @@ app.add_middleware(
 # REGISTER API ROUTERS
 # ==========================================
 
+
 @app.middleware("http")
 async def private_responses(request, call_next):
     response = await call_next(request)
@@ -102,19 +99,13 @@ async def private_responses(request, call_next):
 
 
 app.include_router(auth_router)
-for module in (communications, learning, revenue, operations):
-    app.include_router(module.router)
+app.include_router(projects.router)
+for module in (communications.router, operations.router, insights_router, work_router):
+    app.include_router(module)
 
 app.include_router(admin_router)
 
 app.include_router(accounts_router)
-
-app.include_router(leads_router)
-
-app.include_router(opportunities_router)
-app.include_router(insights_router)
-app.include_router(work_router)
-app.include_router(success_router)
 
 
 # ==========================================
@@ -123,12 +114,12 @@ app.include_router(success_router)
 
 if ui:
     from app.staging_web import mount_ui
-    mount_ui(app,ui)
+
+    mount_ui(app, ui)
 
 
 @app.get("/status" if ui else "/")
 def home():
-
     return {
         "application": settings.APP_NAME,
         "version": settings.APP_VERSION,
@@ -140,9 +131,9 @@ def home():
 # APPLICATION HEALTH CHECK
 # ==========================================
 
+
 @app.get("/health")
 def health_check():
-
     return {
         "status": "healthy",
     }
@@ -152,16 +143,12 @@ def health_check():
 # DATABASE HEALTH CHECK
 # ==========================================
 
+
 @app.get("/health/database")
 def database_health():
-
     try:
-
         with engine.connect() as connection:
-
-            connection.execute(
-                text("SELECT 1")
-            )
+            connection.execute(text("SELECT 1"))
 
         return {
             "status": "healthy",
@@ -170,10 +157,7 @@ def database_health():
         }
 
     except SQLAlchemyError:
-
-        logger.exception(
-            "Database connection failed"
-        )
+        logger.exception("Database connection failed")
 
         raise HTTPException(
             status_code=503,

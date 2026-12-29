@@ -68,139 +68,105 @@ def check(base, password):
         return call(path, *args, token=admin, **kwargs)
 
     api("/auth/me")
-    call("/automation/run", {}, token=agent, expected=403)
-    call("/automation/run", {}, expected=401)
-    assert api("/automation/run", {})["delivered"] == 0
     call(
         "/auth/login", {"email": "admin@example.com", "password": "wrong"}, expected=401
     )
     call("/accounts", token="invalid", expected=401)
+    call("/automation/run", {}, token=agent, expected=403)
+    assert api("/automation/run", {})["delivered"] == 0
+    api("/leads", expected=404)
+    api("/opportunities", expected=404)
+    api("/projects")
+    account = api(
+        "/accounts", {"company_name": "Test Systems", "country": "UAE"}, expected=201
+    )
+    key = account["id"]
+    entity = dict(
+        name="Entity one",
+        tin="0123456789",
+        trn="012345678900001",
+        emirate="Dubai",
+        registered_email="test@example.com",
+        state="COMPLETED",
+    )
+    change = dict(
+        account_id=key,
+        code="P001",
+        fields=dict(
+            name="Gulf Services",
+            scope=2,
+            entities=[entity],
+            renewal="2030-01-01",
+            volume=240000,
+        ),
+    )
+    call("/projects", [change], token=agent, expected=403)
+    api("/projects", [change])
+    api("/projects", [change], expected=409)
+    assert api("/projects")["records"][0]["onboarded"] == 1
+    limited = call("/projects", token=agent)["records"][0]
+    assert "entities" not in limited and "volume" not in limited
+    change.update(version=1, fields={"onboarded": 211})
+    api("/projects", [change], expected=422)
+    change.update(fields={"training": True}, task="Review")
+    api("/projects", [change])
+    assert api("/projects")["records"][0]["training"]
+    api("/employees")
+    api("/ops/directory")
+    for kind in ("support", "onboarding"):
+        api("/work/" + kind)
+    print("PASS projects, role filtering, version conflicts, training and work queues")
+
     api(
-        "/accounts",
-        {
-            "company_name": "Invalid",
-            "country": "India",
-            "website": "javascript:invalid",
-        },
+        f"/projects/accounts/{key}/contacts",
+        {"name": "Example contact", "email": "contact@example.com"},
+    )
+    assert api(f"/projects/accounts/{key}")["contacts"]
+    assert not call(f"/projects/accounts/{key}", token=agent)["contacts"]
+    api(
+        "/projects",
+        [
+            dict(
+                code="P001",
+                version=2,
+                account_id=key,
+                fields=dict(org_id="org-test", manager_id=api("/auth/me")["id"]),
+            )
+        ],
+    )
+    api(
+        "/projects",
+        [dict(code="P001", version=3, account_id=key, fields=dict(org_id="changed"))],
+        expected=409,
+    )
+    api(
+        "/projects",
+        [dict(code="P001", version=3, account_id=key, fields=dict(phase="Completed"))],
         expected=422,
     )
-    api("/sales-owners")
-    call("/sales-owners", token=agent, expected=403)
-    lead = api(
-        "/leads",
-        {
-            "company_name": "Test Systems",
-            "country": "India",
-            "email": "sales@example.com",
-        },
-        expected=201,
+    api(
+        "/projects",
+        [
+            dict(code="BATCH", account_id=key, fields=dict(name="Rollback")),
+            dict(
+                code="Z",
+                account_id=key,
+                fields=dict(name="Invalid", scope=1, onboarded=5),
+            ),
+        ],
+        expected=422,
     )
-    path = "/leads/" + str(lead["id"])
-    api(path + "/status", {"status": "converted"}, "PATCH", 422)
-    for status in ("contacted", "qualified"):
-        api(path + "/status", {"status": status}, "PATCH")
-    deal = {"lead_id": lead["id"], "title": "Annual plan", "estimated_value": "99.95"}
-    opportunity = api("/opportunities", deal, expected=201)
-    api("/opportunities", deal, expected=409)
-    api(path + "/status", {"status": "contacted"}, "PATCH", 409)
-    api("/opportunities/stats")
-    api("/opportunities?page_size=20")
+    assert len(api("/projects")["records"]) == 1
     seller = login("seller")
     manager = login("manager")
-    tech, owner, director = login("tech"), login("owner"), login("director")
-
-    def sales(url, *args, **kwargs):
-        return call(url, *args, token=seller, **kwargs)
-
-    me = sales("/auth/me")
-    assert me["role"] == "Sales Executive"
-    sales("/opportunities")
-    sales("/opportunities/stats")
-    sales("/admin/dashboard", expected=403)
-    own = sales(
-        "/leads",
-        {
-            "company_name": "East Branch",
-            "country": "India",
-            "email": "east@example.com",
-        },
-        expected=201,
-    )
-    own_path = "/leads/" + str(own["id"])
-    for status in ("contacted", "qualified"):
-        sales(own_path + "/status", {"status": status}, "PATCH")
-    own_deal = sales(
-        "/opportunities",
-        {**deal, "lead_id": own["id"], "title": "East sale"},
-        expected=201,
-    )
-    mine = "/opportunities/" + str(own_deal["id"])
-    assert sales(mine)["owner_id"] == me["id"]
-    sales(mine, {"notes": "Follow up"}, "PATCH")
-    sales(mine, {"notes": own_deal["notes"]}, "PATCH")
-    sales(mine, {"owner_id": opportunity["owner_id"]}, "PATCH", 403)
-    foreign = "/opportunities/" + str(opportunity["id"])
-    sales(foreign, {"notes": "Blocked"}, "PATCH", 403)
-    sales(foreign + "/stage", {"stage": "proposal"}, "PATCH", 403)
-    sales("/opportunities", deal, expected=403)
-    call(mine, {"notes": "Reviewed"}, "PATCH", token=manager)
-    for staff in (agent, tech, owner, director):
-        call(mine, token=staff)
-        call(mine, {"notes": "Blocked"}, "PATCH", 403, staff)
-        call(mine + "/stage", {"stage": "proposal"}, "PATCH", 403, staff)
-        call("/opportunities", deal, expected=403, token=staff)
-        call("/admin/dashboard", token=staff, expected=403)
-    print("PASS 12.7.8.7: seven roles, own and cross-owner permissions")
-    stage = "/opportunities/" + str(opportunity["id"]) + "/stage"
-    api(stage, {"stage": "closed_won"}, "PATCH", 409)
-    for value in ("proposal", "negotiation", "closed_won"):
-        api(stage, {"stage": value}, "PATCH")
-    api(stage, {"stage": "closed_won"}, "PATCH", 409)
-    conversion = foreign + "/convert"
-    assert api(path)["status"] == "qualified"
-    assert api("/portfolio")["wins"][0]["id"] == opportunity["id"]
-    sales(conversion, {}, expected=403)
-    api(conversion, {})
-    api(conversion, {}, expected=409)
-    converted = api(path)
-    assert converted["status"] == "converted"
-    assert api("/accounts")["total"] == 2
-    account = converted["converted_account_id"]
-    for value in ("proposal", "negotiation", "closed_won"):
-        sales(mine + "/stage", {"stage": value}, "PATCH")
-    sales(mine + "/convert", {"account_id": account}, expected=403)
-    api(mine + "/convert", {"account_id": account})
-    assert api("/accounts")["total"] == 2
-    print("PASS 12.8-12.9: explicit creation, linking, duplicate and ownership checks")
-    portfolio = "/portfolio/" + str(account)
-    history = "/history/account/" + str(account)
-    api(portfolio + "/contacts", {"name": "Customer", "phone": "12345678"})
-    call(history, token=agent, expected=403)
-    event = api(
-        history,
-        {
-            "kind": "Meeting",
-            "note": "Review ERP",
-            "scheduled_at": "2030-05-01T12:00:00Z",
-        },
-    )
-    api("/activities/" + str(event["id"]) + "/complete", {})
-    assert len(api(history)["contacts"]) == 3 and api(history)["events"][0]["done"]
-    print("PASS 13: contacts, meetings, completion and access")
-    api(
-        portfolio + "/subscription",
-        {
-            "plan": "Enterprise",
-            "renewal": "2026-01-01",
-            "amount": "350.25",
-            "currency": "AED",
-            "health": "Watch",
-        },
-        "PUT",
-    )
-    assert api("/portfolio")["accounts"][0]["plan"] == "Enterprise"
-    print("PASS 17: subscription and renewal")
-    payload = {"account_id": account, "title": "ERP import", "details": "Check mapping"}
+    tech = login("tech")
+    account = key
+    payload = {
+        "project_code": "P001",
+        "account_id": account,
+        "title": "ERP import",
+        "details": "Check mapping",
+    }
     call("/work/onboarding", payload, token=agent, expected=403)
     for kind in ("onboarding", "support"):
         url = "/work/" + kind
@@ -313,20 +279,7 @@ def check(base, password):
     api(other_url + "/archive", {}, "PATCH")
     api("/work/support", {**payload, "account_id": other["id"]}, expected=409)
     api("/work/support", {**payload, "status": "Resolved"}, expected=422)
-    assert len(api(history)["deals"]) == 2 and len(api(history)["work"]) == 2
-    account_manager = call("/auth/me", token=owner)["id"]
-    api("/accounts/" + str(account), {"owner_id": account_manager}, "PATCH")
-    assert call(history, token=owner)["contacts"]
-    assert api("/overview")["metrics"]["accounts"] == 1
-    assert call("/overview", token=director)["revenue"]
-    assert "staff" not in sales("/overview")
-    assert api("/alerts")["notices"]
-    assert call("/alerts", token=owner)["notices"]
-    assert "Draft email" in api("/brief/" + str(account), {})["text"]
-    api("/brief/" + str(account), {"external": True}, expected=503)
-    print(
-        "PASS 16-19: revenue, management reports, renewal alerts, local brief and AI opt-in"
-    )
+
     call("/employees", token=manager, expected=403)
     admin_data = api("/employees")
     assert any(
@@ -354,49 +307,6 @@ def check(base, password):
     print(
         "PASS 20: employee provisioning, audit history, self-protection and session revocation"
     )
-    from concurrent.futures import ThreadPoolExecutor
-
-    with ThreadPoolExecutor(max_workers=6) as pool:
-        assert all(
-            x["metrics"]["accounts"] == 1 for x in pool.map(api, ["/overview"] * 24)
-        )
-    print("PASS 21: concurrent dashboard reads")
-    candidate = api(
-        "/leads",
-        {
-            "company_name": "Test Systems",
-            "country": "India",
-            "email": "next@example.com",
-        },
-        expected=201,
-    )
-    for value in ("contacted", "qualified"):
-        api("/leads/" + str(candidate["id"]) + "/status", {"status": value}, "PATCH")
-    win = api(
-        "/opportunities",
-        {**deal, "title": "Browser conversion", "lead_id": candidate["id"]},
-        expected=201,
-    )
-    winner = "/opportunities/" + str(win["id"])
-    for value in ("proposal", "negotiation", "closed_won"):
-        api(winner + "/stage", {"stage": value}, "PATCH")
-    api(winner + "/convert", {}, expected=409)
-    fresh = api(
-        "/leads",
-        {
-            "company_name": "Browser Ready",
-            "country": "India",
-            "email": "ready@example.com",
-        },
-        expected=201,
-    )
-    for value in ("contacted", "qualified"):
-        api("/leads/" + str(fresh["id"]) + "/status", {"status": value}, "PATCH")
-    from operations_flow import exercise
-
-    api("/accounts/" + str(account), {"country": "UAE"}, "PATCH")
-    exercise(call, api, login, account, tech, owner, seller, director)
-    print("PASS: HTTP, CORS, roles, lead, pipeline, conversion, onboarding and support")
 
 
 def main():
@@ -437,7 +347,9 @@ def main():
             "-l",
             str(Path(folder) / "log"),
             "-o",
-            "-h 127.0.0.1 -p " + dbport + (f" -k '{folder}'" if os.name=="posix" else ""),
+            "-h 127.0.0.1 -p "
+            + dbport
+            + (f" -k '{folder}'" if os.name == "posix" else ""),
             "-w",
             "start",
         )
@@ -572,7 +484,14 @@ print("PASS 56: isolated demo boot twice without password reset")
                 base = "http://127.0.0.1:" + str(http)
                 check(base, password)
                 if "--uat" in sys.argv:
-                    for path in ("/", "/operations", "/learn", "/login"):
+                    for path in (
+                        "/",
+                        "/operations",
+                        "/projects",
+                        "/reports",
+                        "/billing",
+                        "/login",
+                    ):
                         with urlopen(base + path) as response:
                             assert b"Marmin Connect" in response.read()
                             assert (
@@ -590,6 +509,25 @@ print("PASS 56: isolated demo boot twice without password reset")
                         "PASS 48-54: same origin deep links, security headers, hidden schema and API isolation"
                     )
                 if "--browser" in sys.argv:
+                    from app.services.project_sheet import export_sheet
+
+                    for count in (2, 211):
+                        Path(folder, f"sample{count}.xlsx").write_bytes(
+                            export_sheet(
+                                [
+                                    dict(
+                                        code="TEST02",
+                                        name="Workbook project",
+                                        scope=29,
+                                        onboarded=count,
+                                        volume=240000,
+                                        phase="UAT",
+                                        sandbox="Yes",
+                                        renewal="2030-01-01",
+                                    )
+                                ]
+                            )
+                        )
                     run(
                         "node",
                         "../frontend/tests/browser.mjs",

@@ -13,6 +13,7 @@ class WorkItem(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     kind: Mapped[str] = mapped_column(String(16), index=True)
     account_id: Mapped[int] = mapped_column(ForeignKey("accounts.id"))
+    project_code: Mapped[str | None] = mapped_column(ForeignKey("crm_projects.code"))
     title: Mapped[str] = mapped_column(String(200))
     details: Mapped[str] = mapped_column(String(5000))
     status: Mapped[str] = mapped_column(String(24))

@@ -60,14 +60,13 @@ def mount_ui(app, folder):
         "login",
         "dashboard",
         "accounts",
-        "leads",
-        "pipeline",
+        "projects",
+        "billing",
         "onboarding",
         "support",
-        "success",
+        "reports",
         "administration",
         "operations",
-        "learn",
     ):
         app.add_api_route(
             "/" + page, spa, methods=["GET", "HEAD"], include_in_schema=False

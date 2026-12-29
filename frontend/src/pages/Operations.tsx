@@ -1,75 +1,17 @@
 import { useEffect, useState } from "react";
 import Sidebar from "../components/Sidebar";
-import type { OpportunityOwnerOption } from "../components/OpportunityForm";
 import { useAuth } from "../context/useAuth";
 import { getAccounts } from "../services/accountService";
-import { getToken } from "../services/authService";
-import { getLeads } from "../services/leadService";
-import type { Lead } from "../types/lead";
 import type { Account } from "../types/account";
-import SalesPipeline from "./SalesPipeline";
 import "./Operations.css";
 
 import { api, message, pages, useData, dateTime } from "../services/workspace";
 import Action from "../components/Action";
 
-export function Pipeline() {
-  const { user, logout } = useAuth();
-  const [leads, setLeads] = useState<Lead[]>([]);
-  const [owners, setOwners] = useState<OpportunityOwnerOption[]>([]);
-  const [error, setError] = useState("");
-  const manager = ["Super Admin", "Sales Manager"].includes(user?.role ?? "");
-  useEffect(() => {
-    let active = true;
-    const load = () =>
-      pages<Lead>(async (page) => {
-        const data = await getLeads({ page, page_size: 100 });
-        return [data.leads, data.total];
-      })
-        .then((rows) => {
-          if (active) setLeads(rows);
-        })
-        .catch((err) => {
-          if (active) setError(message(err));
-        });
-    void load();
-    if (manager) {
-      api
-        .get<OpportunityOwnerOption[]>("/sales-owners")
-        .then(({ data }) => {
-          if (active) setOwners(data);
-        })
-        .catch((err) => {
-          if (active) setError(message(err));
-        });
-    }
-    return () => {
-      active = false;
-    };
-  }, [manager]);
-
-  return (
-    <div className="crm-layout">
-      <Sidebar />
-      <div className="pipeline-area">
-        {error && <p role="alert">{error}</p>}
-        {user && (
-          <SalesPipeline
-            token={getToken() ?? ""}
-            userId={user.id}
-            userRole={user.role}
-            leads={leads}
-            owners={owners}
-            onUnauthorized={logout}
-          />
-        )}
-      </div>
-    </div>
-  );
-}
-
 type Kind = "onboarding" | "support";
 interface Item {
+  project_code?: string;
+  account_id: number;
   id: number;
   company_name: string;
   title: string;
@@ -110,7 +52,13 @@ interface Log {
   pending: string[];
 }
 
-function Engineers({ queue, required = false }: { queue: Queue; required?: boolean }) {
+function Engineers({
+  queue,
+  required = false,
+}: {
+  queue: Queue;
+  required?: boolean;
+}) {
   return (
     <label>
       Engineer
@@ -147,9 +95,10 @@ function WorkDetail({
     refresh();
     reload();
   };
-  const done = ["Live", "Resolved"].includes(item.status);
+  const done = ["Live", "Resolved", "Closed"].includes(item.status);
   const review = ["Super Admin", "Account Manager"].includes(user?.role ?? "");
-  const post = (fields: Record<string, unknown>) => api.post(url + "/events", fields);
+  const post = (fields: Record<string, unknown>) =>
+    api.post(url + "/events", fields);
   const approval = data?.pending[0];
   return (
     <div>
@@ -162,14 +111,18 @@ function WorkDetail({
             (event, index, all) =>
               event.responsible === user.id &&
               checks[event.kind] &&
-              !all.slice(index + 1).some((e) => e.label === event.label && e.kind === event.kind),
+              !all
+                .slice(index + 1)
+                .some((e) => e.label === event.label && e.kind === event.kind),
           )
           .map((event) => (
             <Action
               key={event.id}
               label="Update assigned task"
               refresh={update}
-              submit={(fields) => post({ ...fields, kind: event.kind, label: event.label })}
+              submit={(fields) =>
+                post({ ...fields, kind: event.kind, label: event.label })
+              }
             >
               <h3>
                 {event.kind} / {event.label}
@@ -177,17 +130,22 @@ function WorkDetail({
               <label>
                 Outcome
                 <select name="result">
-                  {(event.kind === "Test" ? ["Pass", "Fail"] : ["Started", "Blocked", "Done"]).map(
-                    (o) => (
-                      <option key={o}>{o}</option>
-                    ),
-                  )}
+                  {(event.kind === "Test"
+                    ? ["Pass", "Fail"]
+                    : ["Started", "Blocked", "Done"]
+                  ).map((o) => (
+                    <option key={o}>{o}</option>
+                  ))}
                 </select>
               </label>
               {event.kind === "Test" && (
                 <label>
                   Expected result
-                  <input required name="expected" defaultValue={event.expected} />
+                  <input
+                    required
+                    name="expected"
+                    defaultValue={event.expected}
+                  />
                 </label>
               )}
               <label>
@@ -201,7 +159,9 @@ function WorkDetail({
           <Action
             label="Assign engineer"
             refresh={update}
-            submit={(d) => post({ kind: "Assignment", assignee: Number(d.assignee) })}
+            submit={(d) =>
+              post({ kind: "Assignment", assignee: Number(d.assignee) })
+            }
           >
             <Engineers queue={queue} required />
           </Action>
@@ -221,14 +181,22 @@ function WorkDetail({
               <Action
                 label="Schedule activation"
                 refresh={update}
-                submit={(d) => post({ kind: "Schedule", deadline: new Date(d.date).toISOString() })}
+                submit={(d) =>
+                  post({
+                    kind: "Schedule",
+                    deadline: new Date(d.date).toISOString(),
+                  })
+                }
               >
                 <label>
                   Go-live time
                   <input name="date" required type="datetime-local" />
                 </label>
               </Action>
-              <p>Outstanding · {data?.pending.join(", ") || "No remaining checks"}</p>
+              <p>
+                Outstanding ·{" "}
+                {data?.pending.join(", ") || "No remaining checks"}
+              </p>
               {Object.entries(checks).map(([kind, options]) => (
                 <details key={kind}>
                   <summary>{kind} · Record progress</summary>
@@ -244,13 +212,18 @@ function WorkDetail({
                         note: d.note,
                         expected: d.expected || null,
                         assignee: Number(d.assignee) || item.assignee || null,
-                        deadline: d.deadline ? new Date(d.deadline).toISOString() : null,
+                        deadline: d.deadline
+                          ? new Date(d.deadline).toISOString()
+                          : null,
                       })
                     }
                   >
                     <label>
                       Check
-                      <select name="label" onChange={(e) => setCustom(e.target.value ? "" : kind)}>
+                      <select
+                        name="label"
+                        onChange={(e) => setCustom(e.target.value ? "" : kind)}
+                      >
                         {options.map((o) => (
                           <option key={o}>{o}</option>
                         ))}
@@ -266,11 +239,12 @@ function WorkDetail({
                     <label>
                       Result
                       <select name="result">
-                        {(kind === "Test" ? ["Pass", "Fail"] : ["Started", "Done", "Blocked"]).map(
-                          (o) => (
-                            <option key={o}>{o}</option>
-                          ),
-                        )}
+                        {(kind === "Test"
+                          ? ["Pass", "Fail"]
+                          : ["Started", "Done", "Blocked"]
+                        ).map((o) => (
+                          <option key={o}>{o}</option>
+                        ))}
                       </select>
                     </label>
                     <label>
@@ -307,7 +281,9 @@ function WorkDetail({
                 <Action
                   label={"Record " + approval}
                   refresh={update}
-                  submit={(d) => post({ ...d, kind: "Approval", label: approval })}
+                  submit={(d) =>
+                    post({ ...d, kind: "Approval", label: approval })
+                  }
                 >
                   <label>
                     Approver and acceptance reference
@@ -323,7 +299,12 @@ function WorkDetail({
         <Action
           label={item.status === "Live" ? "Log monitoring" : "Add comment"}
           refresh={update}
-          submit={(d) => post({ ...d, kind: item.status === "Live" ? "Monitoring" : "Comment" })}
+          submit={(d) =>
+            post({
+              ...d,
+              kind: item.status === "Live" ? "Monitoring" : "Comment",
+            })
+          }
         >
           <label>
             Update
@@ -354,9 +335,12 @@ function WorkDetail({
               <Action
                 label={"Download " + e.filename}
                 submit={async () => {
-                  const result = await api.get(url + "/evidence/" + e.document_id, {
-                    responseType: "blob",
-                  });
+                  const result = await api.get(
+                    url + "/evidence/" + e.document_id,
+                    {
+                      responseType: "blob",
+                    },
+                  );
                   const link = document.createElement("a");
                   link.href = URL.createObjectURL(result.data);
                   link.download = e.filename || "evidence";
@@ -371,7 +355,9 @@ function WorkDetail({
                   <Action
                     label="Attach file"
                     refresh={refresh}
-                    submit={(_, form) => api.post(url + "/evidence/" + e.id, new FormData(form))}
+                    submit={(_, form) =>
+                      api.post(url + "/evidence/" + e.id, new FormData(form))
+                    }
                   >
                     <label>
                       Up to 2 MiB · Remove secrets first
@@ -390,6 +376,11 @@ function WorkDetail({
 export function WorkQueue({ kind }: { kind: Kind }) {
   const { user } = useAuth();
   const url = "/work/" + kind;
+  const params = new URLSearchParams(location.search);
+  const [customer, setCustomer] = useState(params.get("account") || "");
+  const { data: workspace } = useData<{
+    records: { code: string; name: string; account_id: number }[];
+  }>("/projects");
   const { data: queue, error, refresh } = useData<Queue>(url);
   const onboarding = kind === "onboarding";
   const [accounts, setAccounts] = useState<Account[]>([]);
@@ -405,7 +396,11 @@ export function WorkQueue({ kind }: { kind: Kind }) {
     if (!editor || !queue) return;
     let active = true;
     pages<Account>(async (page) => {
-      const r = await getAccounts({ page, page_size: 100, status: onboarding ? "prospect" : "" });
+      const r = await getAccounts({
+        page,
+        page_size: 100,
+        status: onboarding ? "prospect" : "",
+      });
       return [r.accounts, r.total];
     })
       .then((rows) => {
@@ -425,34 +420,42 @@ export function WorkQueue({ kind }: { kind: Kind }) {
     <div className="crm-layout">
       <Sidebar />
       <main className="crm-main operations">
-        <h1>{onboarding ? "Customer Onboarding" : "Support Tickets"}</h1>
+        <h1>{onboarding ? "Customer Onboarding" : "Support Cases"}</h1>
         <p>
-          {queue?.steps.join(" → ")} · {queue?.items.filter((i) => !i.completed_at).length ?? 0}{" "}
-          pending
+          {queue?.steps.join(" → ")} ·{" "}
+          {queue?.items.filter((i) => !i.completed_at).length ?? 0} pending
         </p>
         {(error || problem) && <p role="alert">{error || problem}</p>}
         {queue &&
           editor &&
           (accounts.length ? (
             <Action
-              label={onboarding ? "Start onboarding" : "Create ticket"}
+              label={onboarding ? "Start onboarding" : "Create case"}
               refresh={refresh}
               submit={async (d) => {
                 const r = await api.post(url, {
                   account_id: Number(d.account),
+                  project_code: d.project_code || null,
                   title: d.title,
                   details: d.details,
                   category: d.category,
                   priority: d.priority || "normal",
                   assignee: Number(d.assignee) || null,
-                  deadline: d.deadline ? new Date(d.deadline).toISOString() : null,
+                  deadline: d.deadline
+                    ? new Date(d.deadline).toISOString()
+                    : null,
                 });
                 setOpen(r.data.id);
               }}
             >
               <label>
                 Customer account
-                <select name="account" required defaultValue="">
+                <select
+                  name="account"
+                  required
+                  value={customer}
+                  onChange={(e) => setCustomer(e.target.value)}
+                >
                   <option value="" disabled>
                     Select account
                   </option>
@@ -464,12 +467,52 @@ export function WorkQueue({ kind }: { kind: Kind }) {
                 </select>
               </label>
               <label>
+                Linked project
+                <select
+                  key={customer}
+                  name="project_code"
+                  defaultValue={params.get("project") || ""}
+                >
+                  <option value="">Account only</option>
+                  {workspace?.records
+                    .filter((r) => r.account_id === Number(customer))
+                    .map((r) => (
+                      <option key={r.code} value={r.code}>
+                        {r.name}
+                      </option>
+                    ))}
+                </select>
+              </label>
+              <label>
                 {onboarding ? "Integration project" : "Issue summary"}
                 <input required minLength={2} maxLength={200} name="title" />
               </label>
               <label>
                 {onboarding ? "ERP / integration type" : "Issue category"}
-                <input name="category" required defaultValue="General" maxLength={100} />
+                <input
+                  list="work-types"
+                  name="category"
+                  required
+                  defaultValue="General"
+                  maxLength={100}
+                />
+                <datalist id="work-types">
+                  {[
+                    "EmaraTax",
+                    "Peppol",
+                    "Sandbox access",
+                    "API integration",
+                    "SFTP",
+                    "ERP integration",
+                    "Invoice validation",
+                    "Production access",
+                    "Billing and renewal",
+                    "Training",
+                    "General",
+                  ].map((t) => (
+                    <option key={t}>{t}</option>
+                  ))}
+                </datalist>
               </label>
               <Engineers queue={queue} />
               {onboarding ? (
@@ -494,7 +537,11 @@ export function WorkQueue({ kind }: { kind: Kind }) {
               </label>
             </Action>
           ) : (
-            <p>{onboarding ? "No available prospects." : "Add an account to create a ticket."}</p>
+            <p>
+              {onboarding
+                ? "No available prospects."
+                : "Add an account to create a ticket."}
+            </p>
           ))}
         <label>
           Filter by status
@@ -506,17 +553,33 @@ export function WorkQueue({ kind }: { kind: Kind }) {
           </select>
         </label>
         {queue?.items
+          .filter(
+            (i) =>
+              (!params.has("account") ||
+                i.account_id === Number(params.get("account"))) &&
+              (!params.has("project") ||
+                i.project_code === params.get("project")),
+          )
           .filter((i) => !filter || i.status === filter)
           .map((i) => {
             const next = queue.steps[queue.steps.indexOf(i.status) + 1];
             const edit =
-              editor && (!user?.role.endsWith("Engineer") || !i.assignee || i.assignee === user.id);
+              editor &&
+              (!user?.role.endsWith("Engineer") ||
+                !i.assignee ||
+                i.assignee === user.id);
             return (
               <article key={i.id}>
                 <small>
-                  #{i.id} · {i.company_name} · {i.category} · {i.engineer || "Unassigned"}
+                  #{i.id} · {i.company_name} · {i.category} ·{" "}
+                  {i.engineer || "Unassigned"}
                 </small>
                 <h2>{i.title}</h2>
+                {i.project_code && (
+                  <a href={"/projects?id=" + i.project_code}>
+                    {i.project_code}
+                  </a>
+                )}
                 <p>{i.details}</p>
                 <strong>{i.status}</strong>
                 {!onboarding && i.priority} {i.escalated && " · Escalated"}
@@ -525,7 +588,10 @@ export function WorkQueue({ kind }: { kind: Kind }) {
                   {i.deadline && dateTime(i.deadline)}
                   {i.completed_at && " · Completed " + dateTime(i.completed_at)}
                 </p>
-                <button type="button" onClick={() => setOpen(open === i.id ? undefined : i.id)}>
+                <button
+                  type="button"
+                  onClick={() => setOpen(open === i.id ? undefined : i.id)}
+                >
                   {open === i.id ? "Hide details" : "Details & history"}
                 </button>
                 {open === i.id && (
@@ -538,12 +604,32 @@ export function WorkQueue({ kind }: { kind: Kind }) {
                     reload={refresh}
                   />
                 )}
+                {edit && i.status === "In progress" && (
+                  <Action
+                    label="Resolve case"
+                    refresh={refresh}
+                    submit={(d) =>
+                      api.patch(url + "/" + i.id, {
+                        status: "Resolved",
+                        note: d.note,
+                      })
+                    }
+                  >
+                    <label>
+                      Resolution notes
+                      <textarea name="note" required />
+                    </label>
+                  </Action>
+                )}
                 {edit && next && (
                   <Action
                     label={"Move to " + next}
                     refresh={refresh}
                     submit={(d) =>
-                      api.patch(url + "/" + i.id, { status: next, note: d.note || "" })
+                      api.patch(url + "/" + i.id, {
+                        status: next,
+                        note: d.note || "",
+                      })
                     }
                   >
                     {next === "Resolved" && (

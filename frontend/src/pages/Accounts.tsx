@@ -1,3 +1,4 @@
+import {Link} from "react-router-dom";
 import {
   useCallback,
   useEffect,
@@ -507,7 +508,7 @@ function Accounts() {
                     <tr key={account.id}>
                       <td>
                         <strong>
-                          {account.company_name}
+                          <Link to={"/projects?account="+account.id}>{account.company_name}</Link>
                         </strong>
 
                         <small>ID: {account.id}</small>

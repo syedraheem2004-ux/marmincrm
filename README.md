@@ -6,9 +6,9 @@ Internal CRM built with FastAPI, SQLAlchemy, Alembic, PostgreSQL, React, TypeScr
 
 See [the staging guide](STAGING.md) for free-plan deployment, synthetic data, the administrator automation control, verification and rollback. The root Dockerfile serves the UI and API together. Local Compose remains separate.
 
-## Customer Operations
+## Project workspace
 
-See [Phases 23 through 47](OPERATIONS.md) for UAE onboarding, shared mail, learner access, production readiness, subscription monitoring and worker setup. These workflows run locally with simulated providers.
+Use Home for assignments, readiness and deadlines. Search across visible projects and accounts from the top navigation. The workbook tracker is an internal implementation tool. The [Marmin API documentation](https://docs.ae.marmin.ai/docs) distinguishes businesses, partners and SFTP. A tracker import does not submit invoices, authenticate to Marmin, set up Peppol or grant production access. Use synthetic data in test environments. OPERATIONS.md describes the previous release.
 
 ## Local setup on Windows
 
@@ -50,26 +50,33 @@ Open [Marmin Connect](http://127.0.0.1:5173), [API documentation](http://127.0.0
 
 ## Upgrade
 
-The current revision is c03147aa2026. It adds 18 operations tables, two training roles, seven local mailboxes and audit triggers after bab4e2f611a0. Stop older API processes before upgrading and verify your database target. Back up important data. From backend, run `.venv\Scripts\python -m alembic current`, `.venv\Scripts\python -m alembic upgrade head` and `.venv\Scripts\python -m alembic check`. The earlier lifecycle migration extends existing work items and adds contacts, interactions, subscriptions, task and ticket history, evidence and audit tables. For historical work items, last update is used as the approximate creation time and completion time for already closed records. Previously converted leads and their accounts remain linked. No historical contacts or past approvals are fabricated.
+After installing backend requirements, verify the target, back up important data and run `.venv\Scripts\python -m alembic upgrade head` from backend. Check with `.venv\Scripts\python -m alembic check`. Revision d061projects adds crm_projects and an optional project_code link on work_items after c03147aa2026. Historical sales, subscriptions, tax suffixes and course records remain in the database. There is no automatic inference of complete identifiers or training completion from old records.
 
 ## Employee guide
 
-1. **Sales.** Add a lead, progress from new through contacted to qualified, and use Sales Pipeline to create a deal. The sales executive must own the lead. One open deal is allowed per lead. Move it through discovery, proposal and negotiation. Closed deals cannot be edited. A loss needs a reason.
-2. **Conversion.** Close a deal as won, then open Customer Success. Choose a new prospect or an existing non-archived account. A company name and country match after trimming and case normalization blocks automatic duplication. Ask a manager to link a customer outside your portfolio. The conversion locks the records, copies contact details where available and preserves the relationship history. A pending win blocks another deal for that lead. Existing wins on qualified, unconverted leads can be processed here.
-3. **Customer Success.** Select a lead to record calls, notes, meetings or scheduled reminders. Select an account to review deals, add contacts and review interaction history. Managers can assign an account. Account owners with the Account Manager role and sales administrators can maintain plan, renewal, contract value, currency and health. The lead score is a transparent rule combining contact data, ERP information, priority and qualification. It is not a probability.
-4. **Onboarding.** Start a project on a prospect. Select an implementation engineer, then use Details & history. Record handover, ERP and API requirements. Complete the outstanding checks before advancing. Record implementation tasks as started, blocked or done. Custom checks use their exact name as the task identifier. Assign individual checks to another engineer and record deadlines if needed. Test records retain tester, time, expectation, actual result and outcome. Attach sanitized evidence to a history entry, up to 2 MiB. Files are downloaded as attachments. Never enter passwords, tokens, private keys or unsanitized logs. Evidence is private to the department and authorized reviewers, stored in PostgreSQL and not malware-scanned.
-5. **Go-live.** Record a schedule, complete readiness checks, and pass every test. An account manager or super admin records QA review, customer acceptance and go-live authorization in order, with the reviewer and reference. Retesting or rescheduling invalidates stale approvals. CRM activation requires the scheduled time to have arrived. It activates the account and supports monitoring notes. It neither deploys software nor independently authenticates external approvers. Do not archive an account mid-onboarding.
-6. **Support.** Select a non-archived customer. Record category, priority and assigned engineer. Resolution targets are elapsed hours from creation, urgent 2, high 8, normal 24 and low 72. Use comments, evidence, escalation and progress actions. A resolution note is mandatory. These targets are configurable in the SLA mapping in backend/app/routers/work.py and are assumptions for this prototype.
-7. **Dashboard.** View totals and due work. Authorized reports include employee activity, SLA breaches, acquisition and sales by month and currency. Revenue uses actual close dates, then expected close dates or creation dates. Forecast weights open amounts by probability. Currency totals stay separate. Reminders are computed from PostgreSQL and refresh every minute while Dashboard is open. They cover scheduled interactions, leads inactive for seven days, proposals with no update for three days, assignments, failures, overdue work and upcoming renewals within 30 days. No emails or messages are sent.
-8. **Administration.** A super admin provisions employees and can change roles or disable access for other staff. Password, role and active-status changes invalidate old sessions, even after reactivation. The administration page lists the latest 200 audited changes with field names, record, actor and time. The database log records inserts and updates, not reads or complete before/after images. Admin password recovery uses the existing local administration scripts.
+1. In Accounts, open a customer name to review related projects, contacts and work. Use an active UAE customer for EmaraTax. An employee with project creation rights can start a project or import a workbook.
+2. Use Projects to sort, select columns, filter by team, save views in this browser, share a filtered URL or switch to Board. Drag changes the internal implementation phase. Inline team and status changes save on leaving the field. Selected records can be assigned to a team together. Project manager assignment does not grant account permissions.
+3. Under EmaraTax, record a separate entity for each TIN. Preserve leading zeros. Enter 10 TIN digits and, if applicable, 15 VAT TRN digits starting with that TIN. Keep generic customer email separate from the registered taxpayer email. Partner onboarding uses an organization per customer and business profiles per TIN. Record confirmed identifiers and status only. Never store OTPs, access tokens or portal passwords. The CRM does not verify identifiers externally.
+4. Record training with the single checkbox. Production tracks sandbox access, production access and go-live date. Final project phases require recorded training, production access, an effective date and completed entity counts. Work queue approvals are separate from the project phase.
+5. Billing tracks contracted scope, volume, service and next renewal. No payment collection or usage inference. Home shows renewal windows of 90, 60 and 30 days and overdue records. Alerts are in-app. Use Tasks and Activity to record follow-ups without sensitive information.
+6. Link support cases and onboarding work to the correct customer and project. Assign an engineer, document progress, enter resolution notes and close the case. Onboarding retains its requirements, integration, testing and approval checks.
+7. Administration manages employees, roles and local message processing. Only authorized accounts can edit projects. Tax, contract and training edits use department permissions. Check the access model before hosting any real personal data.
 
-## Access model
+## Workbook import
 
-The original internal directory policy allows signed-in employees to read basic accounts, leads and pipeline data. Managers and super admins can manage sales across owners. Executives manage assigned sales. Customer Success scopes private histories to assigned owners, managers and read-only Management. Implementation and support engineers see their respective department queues. They can work on unassigned or assigned items and delegated checks. Account managers and super admins coordinate both queues. Management has read-only reporting and queue access. Review these assumptions before using real customer data. The prototype is single-organization.
+Select Projects → Import Excel → customer → Preview. Each file applies to one customer. Split mixed-customer workbooks before import. The first worksheet must have the 25 tracker headers in A through Y in order. Export all projects supplies the header layout. The importer skips title rows, accepts quoted headers and Excel dates, and reads up to 1,000 records from a workbook of at most 4 MB.
 
-## Optional assistant
+| Columns | Destination |
+| --- | --- |
+| A–B | Project ID and name |
+| C–E | Scoped entities, reported onboarded entities and contracted document volume |
+| F–J | Integration, direct or partner, BD, size and industry |
+| K–M | Client POC, phone and service |
+| N–S | Status, team, functional handler, ERP, integration handler and current phase |
+| T–W | Sandbox access, estimate, production access and go-live date |
+| X–Y | Renewal date and calculated days remaining |
 
-Customer Success → Prepare brief runs local rules by default, including churn indicators, support status, suggested actions and an unsent draft. To enable an optional provider, set CRM_OPENAI_KEY and CRM_OPENAI_MODEL in the backend process environment only, then restart the API. Do not put them in frontend variables. Each external brief requires selecting the provider checkbox. The [OpenAI Responses API](https://developers.openai.com/api/reference/resources/responses/methods/create) receives account stage, recent activity types and dates, ticket status, priority and escalation flags, and renewal and health information. Names, free-text notes, email addresses and attachments are omitted. Requests set store to false. External outputs are suggestions only. No ERP, email, calendar or production credentials are needed for the local workflow.
+Use Yes or No for access and ISO dates for text dates. Store IDs and phone numbers as text. Formulas outside Y are rejected. Column Y is recalculated on read. Blank cells keep prior values. IDs match existing projects globally. Review every change before applying. Duplicate IDs, invalid dates, conflicting account mappings and totals above scope block the batch. The sample with 211 onboarded against 29 scoped requires source correction. No customer data is bundled in the repository.
 
 ## Verification
 
@@ -81,10 +88,10 @@ Run `npm.cmd test`, `npm.cmd run lint` and `npm.cmd run build` from frontend. Th
 .venv\Scripts\python -m app.scripts.test_opportunity_service
 .venv\Scripts\python -m unittest discover -s tests -v
 $env:Path = "C:\Program Files\PostgreSQL\15\bin;$env:Path"
-.venv\Scripts\python tests/integration.py --browser
+.venv\Scripts\python tests/integration.py --browser --uat
 ```
 
-The integration suite creates a disposable local PostgreSQL cluster and synthetic users, upgrades populated legacy tables, checks the schema, starts Uvicorn, tests the API and shuts everything down. The Chrome test needs port 5189 free and local Google Chrome installed. Omit --browser to skip the browser pass. Automated provider tests substitute an offline response. Concurrent reads provide a smoke test only.
+The integration suite creates a disposable local PostgreSQL cluster and synthetic users, upgrades populated legacy tables, checks the schema, starts Uvicorn, tests the API and shuts everything down. The Chrome test needs port 5189 free and local Google Chrome installed. Omit --browser to skip the browser pass. Automated provider tests substitute an offline response. Use --browser without --uat to exercise the separate Vite preview server.
 
 ## Optional container environment
 

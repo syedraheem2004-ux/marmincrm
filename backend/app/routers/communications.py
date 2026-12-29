@@ -10,7 +10,6 @@ from app.services.operations import (
     allowed_boxes,
     change,
     deliver,
-    draft,
     finish,
     many,
     now,
@@ -22,78 +21,7 @@ from fastapi import APIRouter, Response, UploadFile
 from pydantic import AwareDatetime, EmailStr, Field
 from sqlalchemy import select
 
-router = APIRouter(prefix="/api/v1/ops", tags=["Tax and communications"])
-STEPS = ["Registered", "Awaiting taxpayer", "ASP selected", "LINKED", "COMPLETED"]
-
-
-class Tax(Input):
-    tin_suffix: str = Field(pattern=r"^[0-9]{4}$")
-    trn_suffix: str | None = Field(None, pattern=r"^[0-9]{4}$")
-    registered_email: EmailStr
-    emirate: str = Field(min_length=2, max_length=70)
-    licence_reference: str = Field(min_length=2, max_length=100)
-    consent_ref: str = Field(min_length=2, max_length=100)
-
-
-@router.post("/{key}/tax")
-def register(key: int, data: Tax, db: DB, user: Employee):
-    account = scope(db, user, key, "tax")
-    require(
-        account.country.strip().lower()
-        in ("ae", "uae", "united arab emirates", "u.a.e."),
-        "UAE accounts only",
-        422,
-    )
-    add(
-        db,
-        t.profiles,
-        account_id=key,
-        recorded_by=user.id,
-        status=STEPS[0],
-        **data.model_dump(),
-    )
-    draft(
-        db,
-        key,
-        user,
-        "emaratax",
-        "EmaraTax onboarding",
-        "Please sign in to the official EmaraTax portal to select your provider. Never share passwords or OTPs.",
-        f"tax-{key}",
-    )
-    return finish(db, key, user, "tax", "Consent recorded", data.consent_ref)
-
-
-class Verification(Input):
-    target: str
-    evidence: str = Field(min_length=2, max_length=150)
-
-
-@router.post("/{key}/tax/verify")
-def verify(key: int, data: Verification, db: DB, user: Employee):
-    scope(db, user, key, "tax")
-    p = one(db, t.profiles, account_id=key)
-    require(
-        p
-        and data.target in STEPS
-        and STEPS.index(data.target) == STEPS.index(p.status) + 1,
-        "Complete the next checkpoint in order",
-        409,
-    )
-    reference = p.profile_ref
-    if data.target == "LINKED":
-        reference = f"SIM-BP-{p.id:06d}"
-        draft(
-            db,
-            key,
-            user,
-            "emaratax",
-            "Complete your profile",
-            "Linking recorded in the simulator. Complete the remaining profile fields.",
-            f"linked-{key}",
-        )
-    change(db, t.profiles, p.id, status=data.target, profile_ref=reference)
-    return finish(db, key, user, "tax", "Simulation / " + data.target, data.evidence)
+router = APIRouter(prefix="/api/v1/ops", tags=["Shared email"])
 
 
 class Box(Input):
@@ -256,7 +184,7 @@ def dispatch(key: int, ident: int, data: Dispatch, db: DB, user: Employee):
 @router.post("/{key}/files/{kind}/{parent}")
 def attach(
     key: int,
-    kind: Literal["mail", "training"],
+    kind: Literal["mail"],
     parent: int,
     file: UploadFile,
     db: DB,
@@ -267,9 +195,6 @@ def attach(
         m = one(db, t.messages, id=parent, account_id=key)
         require(m and m.state == "Draft", "Select a draft", 409)
         mailbox(db, user, m.mailbox_id)
-    else:
-        s = one(db, t.sessions, id=parent, account_id=key)
-        require(s and (role(db, user) != "Platform Trainer" or user.id == s.trainer_id))
     content = file.file.read(2097153)
     require(0 < len(content) <= 2097152, "File limit 2 MiB", 413)
     ident = add(
@@ -278,8 +203,7 @@ def attach(
         account_id=key,
         filename=(file.filename or "attachment")[:150],
         content=content,
-        message_id=parent if kind == "mail" else None,
-        session_id=parent if kind == "training" else None,
+        message_id=parent,
     )
     return finish(db, key, user, kind, "File attached", ident, id=ident)
 
@@ -300,9 +224,8 @@ def download(row):
 def retrieve(key: int, ident: int, db: DB, user: Employee):
     row = one(db, t.files, id=ident, account_id=key)
     require(row, "Unknown file", 404)
-    scope(db, user, key, "mail" if row.message_id else "training", False)
+    require(row.message_id, "File unavailable", 404)
+    scope(db, user, key, "mail", False)
     if row.message_id:
         mailbox(db, user, one(db, t.messages, id=row.message_id).mailbox_id)
-    elif role(db, user) == "Platform Trainer":
-        require(one(db, t.sessions, id=row.session_id).trainer_id == user.id)
     return download(row)

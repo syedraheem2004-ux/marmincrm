@@ -6,3 +6,4 @@ from app.models.opportunity import Opportunity
 from app.models.work_item import WorkItem
 from app.models import lifecycle as lifecycle
 from app.models import operations_v1 as operations_v1
+from app.models import projects as projects
