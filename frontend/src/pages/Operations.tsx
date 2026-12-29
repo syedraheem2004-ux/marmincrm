@@ -1,11 +1,10 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import Sidebar from "../components/Sidebar";
 import { useAuth } from "../context/useAuth";
-import { getAccounts } from "../services/accountService";
-import type { Account } from "../types/account";
+import { useLocation } from "react-router-dom";
 import "./Operations.css";
 
-import { api, message, pages, useData, dateTime } from "../services/workspace";
+import { api, useData, dateTime } from "../services/workspace";
 import Action from "../components/Action";
 
 type Kind = "onboarding" | "support";
@@ -374,17 +373,22 @@ function WorkDetail({
 }
 
 export function WorkQueue({ kind }: { kind: Kind }) {
+  const { search } = useLocation();
+  return <ScopedQueue key={kind + search} kind={kind} params={new URLSearchParams(search)} />;
+}
+
+function ScopedQueue({kind, params}: {kind: Kind; params: URLSearchParams}) {
   const { user } = useAuth();
   const url = "/work/" + kind;
-  const params = new URLSearchParams(location.search);
+  const account = params.get("account");
+  const project = params.get("project");
   const [customer, setCustomer] = useState(params.get("account") || "");
-  const { data: workspace } = useData<{
+  const { data: workspace, error: problem, refresh: reloadProjects } = useData<{
+    accounts: { id: number; company_name: string; status: string }[];
     records: { code: string; name: string; account_id: number }[];
   }>("/projects");
   const { data: queue, error, refresh } = useData<Queue>(url);
   const onboarding = kind === "onboarding";
-  const [accounts, setAccounts] = useState<Account[]>([]);
-  const [problem, setProblem] = useState("");
   const [open, setOpen] = useState<number>();
   const [filter, setFilter] = useState("");
   const editor = [
@@ -392,30 +396,14 @@ export function WorkQueue({ kind }: { kind: Kind }) {
     "Account Manager",
     onboarding ? "Implementation Engineer" : "Support Engineer",
   ].includes(user?.role ?? "");
-  useEffect(() => {
-    if (!editor || !queue) return;
-    let active = true;
-    pages<Account>(async (page) => {
-      const r = await getAccounts({
-        page,
-        page_size: 100,
-        status: onboarding ? "prospect" : "",
-      });
-      return [r.accounts, r.total];
-    })
-      .then((rows) => {
-        if (active) {
-          setAccounts(rows.filter((a) => a.status !== "inactive"));
-          setProblem("");
-        }
-      })
-      .catch((e) => {
-        if (active) setProblem(message(e));
-      });
-    return () => {
-      active = false;
-    };
-  }, [queue, editor, onboarding]);
+  const accounts = workspace?.accounts.filter(a =>
+    (!account || a.id === Number(account)) && (!onboarding || a.status === "prospect")
+  ) ?? [];
+  const projects = workspace?.records.filter(r => r.account_id === Number(customer)) ?? [];
+  const invalidProject = project && !projects.some(r => r.code === project);
+  const items = queue?.items.filter(i =>
+    (!account || i.account_id === Number(account)) && (!project || i.project_code === project)
+  ) ?? [];
   return (
     <div className="crm-layout">
       <Sidebar />
@@ -423,12 +411,13 @@ export function WorkQueue({ kind }: { kind: Kind }) {
         <h1>{onboarding ? "Customer Onboarding" : "Support Cases"}</h1>
         <p>
           {queue?.steps.join(" → ")} ·{" "}
-          {queue?.items.filter((i) => !i.completed_at).length ?? 0} pending
+          {items.filter((i) => !i.completed_at).length} pending
         </p>
         {(error || problem) && <p role="alert">{error || problem}</p>}
-        {queue &&
+        {project && <p>Project · {project}</p>}
+        {queue && workspace &&
           editor &&
-          (accounts.length ? (
+          (invalidProject ? <p role="alert">This project is unavailable for this account.</p> : accounts.length ? (
             <Action
               label={onboarding ? "Start onboarding" : "Create case"}
               refresh={refresh}
@@ -445,6 +434,7 @@ export function WorkQueue({ kind }: { kind: Kind }) {
                     ? new Date(d.deadline).toISOString()
                     : null,
                 });
+                if (onboarding) reloadProjects();
                 setOpen(r.data.id);
               }}
             >
@@ -471,11 +461,10 @@ export function WorkQueue({ kind }: { kind: Kind }) {
                 <select
                   key={customer}
                   name="project_code"
-                  defaultValue={params.get("project") || ""}
+                  defaultValue={project || ""}
                 >
-                  <option value="">Account only</option>
-                  {workspace?.records
-                    .filter((r) => r.account_id === Number(customer))
+                  {!project && <option value="">Account only</option>}
+                  {projects.filter(r => !project || r.code === project)
                     .map((r) => (
                       <option key={r.code} value={r.code}>
                         {r.name}
@@ -539,7 +528,7 @@ export function WorkQueue({ kind }: { kind: Kind }) {
           ) : (
             <p>
               {onboarding
-                ? "No available prospects."
+                ? "Only prospect accounts can start onboarding."
                 : "Add an account to create a ticket."}
             </p>
           ))}
@@ -552,14 +541,7 @@ export function WorkQueue({ kind }: { kind: Kind }) {
             ))}
           </select>
         </label>
-        {queue?.items
-          .filter(
-            (i) =>
-              (!params.has("account") ||
-                i.account_id === Number(params.get("account"))) &&
-              (!params.has("project") ||
-                i.project_code === params.get("project")),
-          )
+        {queue && items
           .filter((i) => !filter || i.status === filter)
           .map((i) => {
             const next = queue.steps[queue.steps.indexOf(i.status) + 1];

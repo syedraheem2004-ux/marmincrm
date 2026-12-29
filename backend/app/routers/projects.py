@@ -100,7 +100,10 @@ class Project(Input):
             ):
                 raise ValueError("Reconcile imported count with completed entities")
         if max(len(self.entities), self.onboarded) > self.scope:
-            raise ValueError("Entity count exceeds contracted scope")
+            raise ValueError(
+                f"Entity count exceeds contracted scope. "
+                f"{self.onboarded} onboarded, {self.scope} in scope."
+            )
         return self
 
 
@@ -109,7 +112,12 @@ def validate(values):
         return Project.model_validate(values).model_dump(mode="json")
     except ValidationError as exc:
         raise HTTPException(
-            422, "; ".join(str(e["loc"]) + " " + e["msg"] for e in exc.errors())
+            422,
+            ". ".join(
+                (" · ".join(map(str, e["loc"])) + " — " if e["loc"] else "")
+                + e["msg"].removeprefix("Value error, ")
+                for e in exc.errors()
+            ),
         )
 
 
@@ -425,7 +433,10 @@ def preview(db: DB, user: Employee, file: UploadFile, account_id: int):
                 )
             )
         except HTTPException as exc:
-            result.append(dict(row=n, error=exc.detail))
+            detail = exc.detail
+            if "exceeds contracted scope" in detail:
+                detail += f" Check C{n} (scope) and D{n} (onboarded), then preview again."
+            result.append(dict(row=n, error=detail))
     return result
 
 

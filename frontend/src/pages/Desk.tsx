@@ -845,7 +845,9 @@ function View({
               <input type="file" name="file" accept=".xlsx" required />
               <button disabled={busy}>Preview</button>
             </form>
-            {preview.map((r) => (
+            {preview.map((r) => r.error ? (
+              <p role="alert" key={r.row}>Row {r.row} · {r.error}</p>
+            ) : (
               <details key={r.row}>
                 <summary>
                   Row {r.row} ·{" "}
@@ -988,7 +990,7 @@ function View({
             </button>
           ))}
           {account && <button onClick={() => set({})}>All accounts</button>}
-          <span>{rows.length} records</span>
+          <span>{rows.length} {rows.length === 1 ? "record" : "records"}</span>
         </div>
         <details>
           <summary>Columns</summary>

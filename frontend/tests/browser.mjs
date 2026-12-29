@@ -58,7 +58,10 @@ try {
       .locator("input[type=file]")
       .setInputFiles(resolve(process.argv[3], "sample" + n + ".xlsx"));
     await exact("Preview").click();
-    if (n === 211) await page.getByText(/exceeds contracted scope/).waitFor();
+    if (n === 211) {
+      await page.getByText(/211 onboarded, 29 in scope.*C2.*D2/).waitFor();
+      if (await exact("Apply workbook").isEnabled()) throw Error("Invalid import allowed");
+    }
     else await page.getByText(/Create TEST02/).waitFor();
   }
   await exact("Apply workbook").click();
@@ -96,6 +99,12 @@ try {
   }
   console.log("PASS inline edit, bulk assignment, export" + (bundled ? "" : ", board drag and reload"));
   await exact("P001").click();
+  const projectUrl = page.url();
+  await exact("Project cases").click();
+  await page.getByLabel("Linked project").waitFor();
+  if (await page.getByLabel("Linked project").inputValue() !== "P001")
+    throw Error("Lost project on linked case");
+  await page.goto(projectUrl);
   await page.getByLabel("Favorite").click();
   await exact("Tasks").click();
   await page.fill("[name=task]", "Check status");
