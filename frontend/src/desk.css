@@ -145,6 +145,15 @@ body {
 .desk h2 {
   font-size: 19px;
 }
+/* Keep the gap between wrapped lines inside the clickable record link. */
+.ac-table td a,
+.desk td a,
+.desk .board .panel a {
+  display: inline-block;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  padding-block: 4px;
+}
 .desk a,
 .lookup a,
 .ac-main a {

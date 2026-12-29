@@ -138,7 +138,16 @@ try {
     .first()
     .waitFor();
   await page.goto(origin + "/accounts");
-  await exact("Test Systems").click();
+  const customerLink = exact("Test Systems");
+  await customerLink.scrollIntoViewIfNeeded();
+  const clickable = await customerLink.evaluate((link) => {
+    const box = link.getBoundingClientRect();
+    return link.contains(document.elementFromPoint(
+      box.x + box.width / 2, box.y + box.height / 2,
+    ));
+  });
+  if (!clickable) throw Error("Customer link has a dead zone");
+  await customerLink.click();
   await exact("Account details").waitFor();
   await page
     .getByText(/Example contact/)
