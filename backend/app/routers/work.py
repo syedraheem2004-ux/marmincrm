@@ -1,6 +1,7 @@
 from datetime import datetime, timedelta, timezone
 from typing import Literal
 
+from app.routers.team import choose, notify
 from app.models.projects import projects
 from app.models import Account, Role, User, WorkItem
 from app.routers.success import DB, Employee, Input, require, role, rows
@@ -28,6 +29,7 @@ ENGINEERS = {"onboarding": "Implementation Engineer", "support": "Support Engine
 
 class Request(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    auto_assign: bool = False
     account_id: int = Field(gt=0)
     project_code: str | None = Field(None, max_length=80)
     title: str = Field(min_length=2, max_length=200)
@@ -181,8 +183,27 @@ def assign(db, item, target, user):
         "Select an active engineer in this department",
         422,
     )
+    previous = db.get(User, item.assignee) if item.assignee else None
+    if previous and previous.id == target:
+        return
     item.assignee = target
-    record(db, item, user, "Assignment", "Engineer", str(target), owner.full_name)
+    prior = f"{previous.full_name} #{previous.id}" if previous else "Unassigned"
+    label = "Case" if item.kind == "support" else "Onboarding"
+    record(
+        db,
+        item,
+        user,
+        "Assignment",
+        "Engineer",
+        str(target),
+        f"{prior} → {owner.full_name} #{target}",
+    )
+    notify(
+        db,
+        target,
+        f"{label} #{item.id} assigned by {user.full_name}",
+        f"/{item.kind}?item={item.id}",
+    )
 
 
 @router.get("/work/{kind}")
@@ -190,7 +211,7 @@ def listing(kind: Kind, db: DB, user: Employee):
     require(visible(db, user, kind))
     items = rows(
         db,
-        """SELECT w.*,a.company_name,u.full_name engineer,
+        """SELECT w.*,a.company_name,a.status account_status,u.full_name engineer,
         coalesce(w.completed_at, now())>w.deadline overdue FROM work_items w
         JOIN accounts a ON a.id=w.account_id LEFT JOIN users u ON u.id=w.assignee
         WHERE w.kind=:kind AND (:unrestricted OR a.owner_id=:owner) ORDER BY w.updated_at DESC,w.id DESC""",
@@ -239,8 +260,15 @@ def create(kind: Kind, data: Request, db: DB, user: Employee):
             account.status == "prospect", "Only prospects can start onboarding", 409
         )
         account.status = "onboarding"
+    if data.auto_assign:
+        require(not data.assignee, "Choose automatic or manual assignment", 422)
+        data.assignee = choose(db, ENGINEERS[kind])
+        require(data.assignee, "No active engineer available for this department", 409)
     item = WorkItem(
-        **data.model_dump(), kind=kind, created_by=user.id, status=STEPS[kind][0]
+        **data.model_dump(exclude={"auto_assign", "assignee"}),
+        kind=kind,
+        created_by=user.id,
+        status=STEPS[kind][0],
     )
     if kind == "support":
         item.deadline = datetime.now(timezone.utc) + timedelta(hours=SLA[item.priority])
@@ -374,6 +402,21 @@ def update(kind: Kind, key: int, data: Event, db: DB, user: Employee):
                 "Assign an active implementation engineer",
                 422,
             )
+            prior = next(
+                (
+                    e.responsible
+                    for e in reversed(timeline(db, key))
+                    if e.kind == action and e.label == data.label
+                ),
+                None,
+            )
+            if responsible != prior and responsible != item.assignee:
+                notify(
+                    db,
+                    responsible,
+                    f"Onboarding task #{key} · {data.label} assigned by {user.full_name}",
+                    f"/onboarding?item={key}",
+                )
             if action == "Test":
                 require(data.expected, "Record the expected outcome", 422)
         record(
@@ -455,15 +498,29 @@ def advance(kind: Kind, key: int, data: Progress, db: DB, user: Employee):
         "Invalid or outdated status change",
         409,
     )
-    if kind == "onboarding":
-        account = db.get(Account, item.account_id, with_for_update=True)
+    if kind == "onboarding" or data.status == "Assigned":
+        department = ENGINEERS[kind]
         engineer = db.get(User, item.assignee) if item.assignee else None
         require(
-            account.status == "onboarding"
-            and engineer
-            and engineer.is_active
-            and role(db, engineer) == ENGINEERS[kind],
-            "Assign an engineer before advancing",
+            engineer,
+            f"Open Details & history and assign a {department} to this record.",
+            409,
+        )
+        require(
+            engineer.is_active,
+            f"Assigned employee is disabled. Select an active {department}.",
+            409,
+        )
+        require(
+            role(db, engineer) == department,
+            f"Assigned employee no longer has the {department} role. Reassign this record.",
+            409,
+        )
+    if kind == "onboarding":
+        account = db.get(Account, item.account_id, with_for_update=True)
+        require(
+            account.status == "onboarding",
+            f"Customer status is {account.status}. Review the account before continuing onboarding.",
             409,
         )
         todo = pending(item.status, timeline(db, key))
@@ -475,8 +532,6 @@ def advance(kind: Kind, key: int, data: Progress, db: DB, user: Employee):
                 409,
             )
             account.status = "active"
-    elif data.status == "Assigned":
-        require(item.assignee, "Assign an engineer first", 409)
     elif data.status == "Resolved":
         require(data.note.strip(), "Resolution notes required", 422)
     if data.status == steps[-1]:

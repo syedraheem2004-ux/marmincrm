@@ -1,5 +1,6 @@
 import { Link, NavLink } from "react-router-dom";
-import { useState } from "react";
+import type { Alert } from "../pages/MyWork";
+import { useState, useEffect } from "react";
 import { useAuth } from "../context/useAuth";
 import { useData } from "../services/workspace";
 import type { Workspace } from "../pages/Desk";
@@ -12,8 +13,18 @@ export default function Sidebar({ workspace }: { workspace?: Workspace }) {
   const match = (s: string) => s.toLowerCase().includes(q.toLowerCase());
   const role = user?.role || "";
   const trainer = role.includes("Train");
+  const inbox = useData<Alert[]>("/team/inbox", 30000);
+  const unread = inbox.data?.filter((n) => !n.seen).length;
+  useEffect(() => {
+    const reload = inbox.refresh;
+    window.addEventListener("inbox-read", reload);
+    return () => window.removeEventListener("inbox-read", reload);
+  }, [inbox.refresh]);
   const menus = {
     dashboard: "Home",
+    ...(!trainer && {
+      "my-work": unread ? "My Work (" + unread + ")" : "My Work",
+    }),
     ...(!trainer && { accounts: "Accounts" }),
     projects: "Projects",
     ...([

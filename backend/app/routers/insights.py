@@ -4,6 +4,9 @@ import json
 import os
 from urllib.request import Request, urlopen
 
+import secrets
+from app.core.config import settings
+from app.routers.access import send_link
 from app.core.security import hash_password
 from app.models import Role, User
 from app.routers.success import (
@@ -110,7 +113,7 @@ class Change(Input):
 class EmployeeCreate(Change):
     full_name: str = Field(min_length=2, max_length=150)
     email: EmailStr
-    password: SecretStr = Field(min_length=12, max_length=128)
+    password: SecretStr | None = Field(None, min_length=12, max_length=128)
 
 
 def admin(db, user):
@@ -132,6 +135,27 @@ def run_automation(db: DB, user: Employee):
 def employees(db: DB, user: Employee):
     admin(db, user)
     return dict(
+        mail_ready=bool(
+            (
+                os.getenv("CRM_LOCAL_SMTP_PORT")
+                and settings.APP_ENV in ("test", "development")
+            )
+            or all(
+                os.getenv(k)
+                for k in (
+                    "CRM_MAIL_FROM",
+                    "CRM_SMTP_HOST",
+                    "CRM_SMTP_USER",
+                    "CRM_SMTP_PASSWORD",
+                    "CRM_WEB_ORIGIN",
+                )
+            )
+        ),
+        assignments=rows(
+            db,
+            """SELECT id,kind,assignee FROM work_items WHERE assignee IS NOT NULL
+            AND status NOT IN ('Live','Closed','Resolved') ORDER BY id""",
+        ),
         people=rows(
             db, "SELECT id,full_name,email,role_id,is_active FROM users ORDER BY id"
         ),
@@ -154,10 +178,25 @@ def provision(data: EmployeeCreate, db: DB, user: Employee):
         email=data.email.lower(),
         role_id=data.role_id,
         is_active=data.is_active,
-        password_hash=hash_password(data.password.get_secret_value()),
+        initial_login=True,
+        password_hash=hash_password(
+            data.password.get_secret_value()
+            if data.password
+            else secrets.token_urlsafe(40)
+        ),
     )
     db.add(employee)
     try:
+        db.flush()
+        if not data.password:
+            try:
+                send_link(employee, invite=True)
+            except Exception:
+                db.rollback()
+                raise HTTPException(
+                    503,
+                    "Invitation unavailable. Check mail settings or use an initial password.",
+                )
         db.commit()
     except IntegrityError:
         db.rollback()

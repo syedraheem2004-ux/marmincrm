@@ -43,6 +43,8 @@ class User(Base):
         nullable=False
     )
 
+    initial_login: Mapped[bool] = mapped_column(server_default="false")
+    reset_sent: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     session_version: Mapped[int] = mapped_column(server_default="0")
 
     is_active: Mapped[bool] = mapped_column(

@@ -26,6 +26,7 @@ class WorkItem(Base):
         DateTime(timezone=True), server_default=func.now()
     )
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    sla_notified: Mapped[bool] = mapped_column(server_default="false")
     escalated: Mapped[bool] = mapped_column(server_default="false")
     updated_at: Mapped[datetime] = mapped_column(
         server_default=func.now(), onupdate=func.now()

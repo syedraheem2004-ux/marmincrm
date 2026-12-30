@@ -11,6 +11,7 @@ type Kind = "onboarding" | "support";
 interface Item {
   project_code?: string;
   account_id: number;
+  account_status: string;
   id: number;
   company_name: string;
   title: string;
@@ -54,15 +55,18 @@ interface Log {
 function Engineers({
   queue,
   required = false,
+  saved,
 }: {
   queue: Queue;
   required?: boolean;
+  saved?: number;
 }) {
   return (
     <label>
       Engineer
-      <select name="assignee" required={required}>
-        <option value="">Unassigned</option>
+      <select name="assignee" required={required} defaultValue={saved || ""}>
+        <option value="">{required ? "Choose engineer" : "Unassigned"}</option>
+        {!required && <option value="auto">Automatic · least active work</option>}
         {queue.engineers.map((e) => (
           <option key={e.id} value={e.id}>
             {e.full_name} #{e.id}
@@ -156,13 +160,15 @@ function WorkDetail({
       {edit && !done && (
         <>
           <Action
+            key={item.assignee + ":" + queue.engineers.map(e=>e.id).join(",")}
+            reset={false}
             label="Assign engineer"
             refresh={update}
             submit={(d) =>
               post({ kind: "Assignment", assignee: Number(d.assignee) })
             }
           >
-            <Engineers queue={queue} required />
+            <Engineers queue={queue} required saved={item.assignee} />
           </Action>
           {url.includes("/support/") ? (
             <Action
@@ -389,7 +395,7 @@ function ScopedQueue({kind, params}: {kind: Kind; params: URLSearchParams}) {
   }>("/projects");
   const { data: queue, error, refresh } = useData<Queue>(url);
   const onboarding = kind === "onboarding";
-  const [open, setOpen] = useState<number>();
+  const [open, setOpen] = useState<number>(Number(params.get("item")) || 0);
   const [filter, setFilter] = useState("");
   const editor = [
     "Super Admin",
@@ -402,7 +408,7 @@ function ScopedQueue({kind, params}: {kind: Kind; params: URLSearchParams}) {
   const projects = workspace?.records.filter(r => r.account_id === Number(customer)) ?? [];
   const invalidProject = project && !projects.some(r => r.code === project);
   const items = queue?.items.filter(i =>
-    (!account || i.account_id === Number(account)) && (!project || i.project_code === project)
+    (!params.has("item") || i.id === Number(params.get("item"))) && (!account || i.account_id === Number(account)) && (!project || i.project_code === project)
   ) ?? [];
   return (
     <div className="crm-layout">
@@ -416,7 +422,7 @@ function ScopedQueue({kind, params}: {kind: Kind; params: URLSearchParams}) {
         {(error || problem) && <p role="alert">{error || problem}</p>}
         {project && <p>Project · {project}</p>}
         {queue && workspace &&
-          editor &&
+          editor && !params.has("item") &&
           (invalidProject ? <p role="alert">This project is unavailable for this account.</p> : accounts.length ? (
             <Action
               label={onboarding ? "Start onboarding" : "Create case"}
@@ -429,6 +435,7 @@ function ScopedQueue({kind, params}: {kind: Kind; params: URLSearchParams}) {
                   details: d.details,
                   category: d.category,
                   priority: d.priority || "normal",
+                  auto_assign: d.assignee === "auto",
                   assignee: Number(d.assignee) || null,
                   deadline: d.deadline
                     ? new Date(d.deadline).toISOString()
@@ -544,6 +551,10 @@ function ScopedQueue({kind, params}: {kind: Kind; params: URLSearchParams}) {
         {queue && items
           .filter((i) => !filter || i.status === filter)
           .map((i) => {
+            const department = onboarding ? "Implementation Engineer" : "Support Engineer";
+            const eligible = queue.engineers.some(e=>e.id === i.assignee);
+            const needsEngineer = !eligible && !["Live","Resolved","Closed"].includes(i.status);
+            const mismatch = onboarding && i.status !== "Live" && i.account_status !== "onboarding";
             const next = queue.steps[queue.steps.indexOf(i.status) + 1];
             const edit =
               editor &&
@@ -554,7 +565,7 @@ function ScopedQueue({kind, params}: {kind: Kind; params: URLSearchParams}) {
               <article key={i.id}>
                 <small>
                   #{i.id} · {i.company_name} · {i.category} ·{" "}
-                  {i.engineer || "Unassigned"}
+                  {i.engineer ? i.engineer + " #" + i.assignee : "Unassigned"}
                 </small>
                 <h2>{i.title}</h2>
                 {i.project_code && (
@@ -572,10 +583,17 @@ function ScopedQueue({kind, params}: {kind: Kind; params: URLSearchParams}) {
                 </p>
                 <button
                   type="button"
-                  onClick={() => setOpen(open === i.id ? undefined : i.id)}
+                  onClick={() => setOpen(open === i.id ? 0 : i.id)}
                 >
                   {open === i.id ? "Hide details" : "Details & history"}
                 </button>
+                {needsEngineer && <p role="alert">
+                  {i.assignee ? "The saved engineer is inactive or has a different role. " : "No engineer assigned to this record. "}
+                  {!queue.engineers.length ? "Ask an administrator to activate a " + department + "." :
+                    edit ? "Open Details & history, choose a " + department + " and click Assign engineer." :
+                    "Ask an administrator to assign a " + department + "."}
+                </p>}
+                {mismatch && <p role="alert">Customer status is {i.account_status}. Review the account before continuing onboarding.</p>}
                 {open === i.id && (
                   <WorkDetail
                     key={i.status}
@@ -603,7 +621,7 @@ function ScopedQueue({kind, params}: {kind: Kind; params: URLSearchParams}) {
                     </label>
                   </Action>
                 )}
-                {edit && next && (
+                {edit && next && !mismatch && !(needsEngineer && (onboarding || next === "Assigned")) && (
                   <Action
                     label={"Move to " + next}
                     refresh={refresh}

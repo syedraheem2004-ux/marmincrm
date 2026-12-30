@@ -297,13 +297,113 @@ def check(base, password):
         },
         expected=201,
     )
-    trial = login("trial")
+    credentials = dict(email="trial@example.com", password=password)
+    call("/auth/login", credentials, expected=403)
+    call("/auth/first", dict(**credentials, initial=password), expected=422)
+    credentials["password"] += "changed"
+    call("/auth/first", dict(**credentials, initial=password))
+    trial = call("/auth/login", credentials)["access_token"]
     api("/employees/" + str(new["id"]), {**change, "is_active": False}, "PATCH")
     call("/auth/me", token=trial, expected=401)
     api("/employees/" + str(api("/auth/me")["id"]), change, "PATCH", 409)
     api("/employees/" + str(new["id"]), change, "PATCH")
     call("/auth/me", token=trial, expected=401)
-    assert login("trial")
+    assert call("/auth/login", credentials)["access_token"]
+    from app.database.connection import engine
+    from sqlalchemy import text
+
+    staff = api("/employees")["people"]
+    tech_id = next(p["id"] for p in staff if p["full_name"] == "tech")
+    tester_id = next(p["id"] for p in staff if p["full_name"] == "tester")
+    version = next(
+        p["version"] for p in api("/projects")["records"] if p["code"] == "P001"
+    )
+    for manager_id in (tester_id, tech_id):
+        api(
+            "/projects",
+            [
+                dict(
+                    account_id=key,
+                    code="P001",
+                    version=version,
+                    fields={"manager_id": manager_id},
+                )
+            ],
+        )
+        version += 1
+    assert call("/team/work", token=tech)["projects"][0]["code"] == "P001"
+    assert "tester #" in api("/projects")["records"][0]["history"][0]["action"]
+    assert any("P001" in n["message"] for n in call("/team/inbox", token=tech))
+    assert not call("/team/work", token=agent)["workload"]
+    case = api(
+        "/work/support",
+        dict(account_id=key, title="Overdue fixture", auto_assign=True),
+        expected=201,
+    )["id"]
+    with engine.begin() as conn:
+        conn.execute(
+            text("UPDATE work_items SET deadline=now()-interval '1 hour' WHERE id=:id"),
+            dict(id=case),
+        )
+    for _ in range(2):
+        api("/automation/run", {})
+    assert (
+        sum(n["message"] == f"SLA overdue · Case #{case}" for n in api("/team/inbox"))
+        == 1
+    )
+    assert any(w["overdue"] for w in api("/team/work")["workload"])
+    alert = call("/team/inbox", token=agent)[0]
+    api("/team/read/" + str(alert["id"]), {})
+    assert not call("/team/inbox", token=agent)[0]["seen"]
+    for i in range(2):
+        customer = api(
+            "/accounts",
+            dict(company_name=f"Auto customer {i}", country="UAE"),
+            expected=201,
+        )
+        api(
+            "/work/onboarding",
+            dict(
+                account_id=customer["id"], title="Auto implementation", auto_assign=True
+            ),
+            expected=201,
+        )
+    owners = {
+        w["assignee"]
+        for w in api("/work/onboarding")["items"]
+        if w["title"] == "Auto implementation"
+    }
+    assert owners == {tech_id, tester_id}
+    customer = api(
+        "/accounts", dict(company_name="Role change", country="UAE"), expected=201
+    )
+    record = api(
+        "/work/onboarding",
+        dict(account_id=customer["id"], title="Handoff regression"),
+        expected=201,
+    )
+    path = "/work/onboarding/" + str(record["id"])
+    move = {"status": "Integration"}
+    assert "Details & history" in api(path, move, "PATCH", 409)["detail"]
+    api(path + "/events", dict(kind="Assignment", assignee=tester_id))
+    api("/employees/" + str(tester_id), change, "PATCH")
+    assert "no longer" in api(path, move, "PATCH", 409)["detail"]
+    for label in api("/work/onboarding")["checks"]["Requirements"]["Requirement"]:
+        api(
+            path + "/events",
+            dict(
+                kind="Requirement",
+                label=label,
+                result="Done",
+                assignee=tech_id,
+                note="Checked",
+            ),
+        )
+    assert "no longer" in api(path, move, "PATCH", 409)["detail"]
+    print("PASS unassigned, role change and separate task assignment checks")
+    print(
+        "PASS automatic distribution, project handoff, notification privacy, workload and SLA deduplication"
+    )
     print(
         "PASS 20: employee provisioning, audit history, self-protection and session revocation"
     )
@@ -461,6 +561,14 @@ print("PASS 56: isolated demo boot twice without password reset")
                     env={**os.environ, "VITE_API_URL": "same-origin"},
                 )
             http = port()
+            import local_mail
+
+            smtp = local_mail.start(folder)
+            os.environ.update(
+                CRM_LOCAL_SMTP_PORT=str(smtp.server_address[1]),
+                CRM_WEB_ORIGIN="http://127.0.0.1:"
+                + str(http if "--uat" in sys.argv else 5189),
+            )
             proc = subprocess.Popen(
                 [
                     sys.executable,
@@ -489,6 +597,7 @@ print("PASS 56: isolated demo boot twice without password reset")
                         "/operations",
                         "/projects",
                         "/reports",
+                        "/my-work",
                         "/billing",
                         "/login",
                     ):
@@ -538,6 +647,8 @@ print("PASS 56: isolated demo boot twice without password reset")
             finally:
                 proc.terminate()
                 proc.wait()
+                smtp.shutdown()
+                smtp.server_close()
         finally:
             run("pg_ctl", "-D", db, "-m", "fast", "-w", "stop")
 

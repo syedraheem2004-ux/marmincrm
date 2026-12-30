@@ -2,6 +2,7 @@
 import "./Login.css";
 import { useState } from "react";
 import type { FormEvent } from "react";
+import { api, message as explain } from "../services/workspace";
 import axios from "axios";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../context/useAuth";
@@ -23,6 +24,15 @@ function Login() {
     const [message, setMessage] = useState("");
     const [isLoading, setIsLoading] = useState(false);
 
+    const [token, setToken] = useState(() => new URLSearchParams(location.hash.slice(1)).get("password"));
+    const [mode, setMode] = useState(token ? "reset" : "login");
+    const back = () => {
+        setPassword("");
+        setMessage("");
+        setToken(null);
+        window.history.replaceState(null, "", location.pathname);
+        setMode("login");
+    };
     const { login } = useAuth();
     const navigate = useNavigate();
 
@@ -58,7 +68,8 @@ function Login() {
                     setMessage("Invalid email or password.");
 
                 } else if (error.response?.status === 403) {
-                    setMessage("Access denied. Contact your administrator.");
+                    if (error.response.data?.detail === "Change initial password") setMode("first");
+                    else setMessage("Access denied. Contact your administrator.");
 
                 } else if (error.response?.status === 422) {
                     setMessage("Please enter a valid email address.");
@@ -204,6 +215,38 @@ function Login() {
                         <LockKeyhole size={25} />
                     </div>
 
+                    {mode !== "login" ? <>
+                      <h2>{mode === "forgot" ? "Forgot password" : mode === "first" ? "Change initial password" : "Set your password"}</h2>
+                      <form onSubmit={async e => {
+                        e.preventDefault();
+                        if (isLoading) return;
+                        const fields = new FormData(e.currentTarget);
+                        const next = fields.get("next");
+                        if (next !== fields.get("confirm")) {setMessage("Passwords must match."); return;}
+                        setIsLoading(true);
+                        try {
+                          await api.post("/auth/"+mode, mode==="forgot" ? {email} :
+                            mode==="first" ? {email:email.trim(), initial:password, password:next} : {token,password:next});
+                          back();
+                          setMessage(mode==="forgot" ? "If eligible, check your email for a link valid for 30 minutes. If it does not arrive, contact your administrator." : "Password saved. Sign in with your new password.");
+                        } catch(err) { setMessage(explain(err)); }
+                        finally { setIsLoading(false); }
+                      }}>
+                        {mode === "forgot" ? <div className="form-group">
+                          <label htmlFor="recover">Employee email</label>
+                          <div className="input-wrapper"><input id="recover" type="email" required value={email} onChange={e=>setEmail(e.target.value)}/></div>
+                        </div> : <>
+                          <p className="login-subtitle">Choose a new password of 12–128 characters.</p>
+                          {["next","confirm"].map(name=><div key={name} className="form-group">
+                            <label htmlFor={name}>{name==="next"?"New password":"Confirm password"}</label>
+                            <div className="input-wrapper"><input type="password" id={name} autoComplete="new-password" name={name} required minLength={12} maxLength={128}/></div>
+                          </div>)}
+                        </>}
+                        {message && <p role="alert">{message}</p>}
+                        <button className="login-button" disabled={isLoading}>{mode==="forgot"?"Send reset link":"Save password"}</button>
+                        <button type="button" disabled={isLoading} onClick={back}>Back to sign in</button>
+                      </form>
+                    </> : <>
                     <h2>Welcome back</h2>
                     {import.meta.env.VITE_API_URL === "same-origin" && (
                         <p role="note">Staging environment. Use synthetic test data only.</p>
@@ -254,11 +297,7 @@ function Login() {
 
                                 <button
                                     type="button"
-                                    onClick={() =>
-                                        setMessage(
-                                            "Contact your CRM administrator to reset your password."
-                                        )
-                                    }
+                                    onClick={() => { setMessage(""); setMode("forgot"); }}
                                 >
                                     Forgot password?
                                 </button>
@@ -337,6 +376,7 @@ function Login() {
 
                     </form>
 
+                    </>}
                     <div className="login-divider">
                         <span>AUTHORIZED PERSONNEL ONLY</span>
                     </div>

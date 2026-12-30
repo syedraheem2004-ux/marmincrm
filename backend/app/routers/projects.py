@@ -1,5 +1,7 @@
 """Internal tracking only. No credentials or provider calls."""
 
+from urllib.parse import quote
+from app.routers.team import notify
 from collections import Counter
 from datetime import date, datetime, timezone
 from typing import Literal
@@ -317,14 +319,39 @@ def save(
             if change.done is not None:
                 require(change.done < len(tasks), "Unknown task", 422)
                 tasks[change.done]["done"] = True
+            assignment = ""
+            if before.get("manager_id") != payload.get("manager_id"):
+                prior = (
+                    db.get(User, before["manager_id"])
+                    if before.get("manager_id")
+                    else None
+                )
+                target = (
+                    db.get(User, payload["manager_id"])
+                    if payload.get("manager_id")
+                    else None
+                )
+                source = f"{prior.full_name} #{prior.id}" if prior else "Unassigned"
+                dest = f"{target.full_name} #{target.id}" if target else "Unassigned"
+                assignment = f"Project manager · {source} → {dest}"
+                if target:
+                    notify(
+                        db,
+                        target.id,
+                        f"Project {change.code} assigned by {user.full_name}",
+                        "/projects?id=" + quote(change.code, safe=""),
+                    )
             history.insert(
                 0,
                 dict(
                     at=datetime.now(timezone.utc).isoformat(),
                     by=user.full_name,
-                    action=", ".join(k for k in fields if before.get(k) != payload[k])
-                    if old
-                    else "Created",
+                    action=assignment
+                    or (
+                        ", ".join(k for k in fields if before.get(k) != payload[k])
+                        if old
+                        else "Created"
+                    ),
                     note=change.note
                     or change.task
                     or ("Task completed" if change.done is not None else ""),
@@ -435,7 +462,9 @@ def preview(db: DB, user: Employee, file: UploadFile, account_id: int):
         except HTTPException as exc:
             detail = exc.detail
             if "exceeds contracted scope" in detail:
-                detail += f" Check C{n} (scope) and D{n} (onboarded), then preview again."
+                detail += (
+                    f" Check C{n} (scope) and D{n} (onboarded), then preview again."
+                )
             result.append(dict(row=n, error=detail))
     return result
 

@@ -1,3 +1,4 @@
+import { testTeam } from "./team.mjs";
 import { chromium } from "playwright-core";
 import { build, preview } from "vite";
 import { resolve } from "node:path";
@@ -174,6 +175,7 @@ try {
     )
       throw Error("Mobile overflow " + path);
   }
+  await testTeam(browser, origin, login, process.argv[3]);
   await exact("Sign out").click();
   await page.waitForURL("**/login");
   if (errors.length) throw Error(errors.join(","));

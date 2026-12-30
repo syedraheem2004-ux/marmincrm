@@ -52,6 +52,20 @@ Open [Marmin Connect](http://127.0.0.1:5173), [API documentation](http://127.0.0
 
 After installing backend requirements, verify the target, back up important data and run `.venv\Scripts\python -m alembic upgrade head` from backend. Check with `.venv\Scripts\python -m alembic check`. Revision d061projects adds crm_projects and an optional project_code link on work_items after c03147aa2026. Historical sales, subscriptions, tax suffixes and course records remain in the database. There is no automatic inference of complete identifiers or training completion from old records.
 
+## Employee access and My Work
+
+Revision `e062team` follows `d061projects`. Existing employees retain their sign-in flow.
+
+In Administration → Provision employee, choose Email invitation or Initial password. A manually issued password requires a different 12–128 character password before sign-in. Activation and Forgot password links expire after 30 minutes. Only the latest link works. A password change invalidates existing sessions. Wait a minute before requesting a replacement link.
+
+Set mail options as process environment variables before starting the API. For local testing, run a loopback SMTP catcher such as Mailpit, set `CRM_LOCAL_SMTP_PORT` to its SMTP port and set `CRM_WEB_ORIGIN` to the frontend origin. Use synthetic addresses. The automated browser suite provides its own temporary loopback SMTP inbox. Without mail configuration, use Initial password. For an approved external provider set `CRM_WEB_ORIGIN` to the public HTTPS origin and supply `CRM_MAIL_FROM`, `CRM_SMTP_HOST`, `CRM_SMTP_PORT` (default 587), `CRM_SMTP_USER` and `CRM_SMTP_PASSWORD` privately. SMTP uses STARTTLS. Verify provider connectivity before enabling delivery.
+
+My Work shows managed projects, assigned work, delegated onboarding work and personal notifications. Open a notification to view the record. Mark as read clears its unread status. Super Admin and Management can review workload. Totals count primary assignments and exclude resolved, closed and live records.
+
+Onboarding and Cases each have their own engineer. Project manager, task owner and case engineer do not set the onboarding engineer. Under Details & history, choose an active employee from the correct department and click Assign engineer. Verify the saved name and ID in the record header. Reassign open work when employees change roles. Review the previous and new assignee in History & evidence. A stage change still requires the checklist and correct customer status.
+
+On creation, Automatic selects the active departmental engineer with the fewest open assignments. Manual selection and leaving work unassigned remain available. To run SLA escalation continuously from backend, run `.venv\Scripts\python -m app.scripts.operations_worker`. This also processes approved local messages and customer signals. Administration → Run automation now triggers a single scan. Each overdue unresolved case generates one in-app alert per active administrator, Management user and applicable account manager. An always-on worker is not part of the free UAT deployment.
+
 ## Employee guide
 
 1. In Accounts, open a customer name to review related projects, contacts and work. Use an active UAE customer for EmaraTax. An employee with project creation rights can start a project or import a workbook.

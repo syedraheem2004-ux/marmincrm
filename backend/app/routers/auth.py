@@ -59,6 +59,9 @@ def login(
             detail="No role assigned"
         )
 
+    if user.initial_login:
+        raise HTTPException(403, "Change initial password")
+
     access_token = create_access_token(user.id, user.session_version)
 
     return LoginResponse(

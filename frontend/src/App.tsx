@@ -1,5 +1,6 @@
 import { Routes, Route, Navigate } from "react-router-dom";
 import ProtectedRoute from "./components/ProtectedRoute";
+import MyWork from "./pages/MyWork";
 import Login from "./pages/Login";
 import Accounts from "./pages/Accounts";
 import { Administration } from "./pages/Insights";
@@ -21,6 +22,7 @@ export default function App() {
         }
       />
       {Object.entries({
+        "my-work": <MyWork />,
         accounts: <Accounts />,
         operations: <Hub />,
         onboarding: <WorkQueue kind="onboarding" key="onboarding" />,

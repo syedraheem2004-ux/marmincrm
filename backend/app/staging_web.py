@@ -21,7 +21,7 @@ def mount_ui(app, folder):
     @app.middleware("http")
     async def protect(request, call_next):
         path = request.url.path
-        if request.method == "POST" and path.rstrip("/") == "/api/v1/auth/login":
+        if request.method == "POST" and path.startswith("/api/v1/auth/"):
             # Aggregate ceiling for the single free replica. No spoofable proxy headers.
             now = time.monotonic()
             while attempts and now - attempts[0] >= 60:
@@ -59,6 +59,7 @@ def mount_ui(app, folder):
         "",
         "login",
         "dashboard",
+        "my-work",
         "accounts",
         "projects",
         "billing",
