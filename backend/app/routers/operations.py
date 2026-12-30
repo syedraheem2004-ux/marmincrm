@@ -1,5 +1,6 @@
 """Read models for the operations workspace. Respect field and department scopes."""
 
+from app.core.config import settings
 from app.models import Account, Role
 from app.models import operations_v1 as t
 from app.models.lifecycle import contacts
@@ -44,7 +45,7 @@ def directory(db: DB, user: Employee):
     return dict(
         accounts=accounts,
         areas=[k for k in areas if k == "mail"],
-        roles=list(db.scalars(select(Role.name))) if name == ADMIN else [],
+        roles=list(db.scalars(select(Role.name))) if name == ADMIN and not settings.SINGLE_ADMIN else [],
     )
 
 

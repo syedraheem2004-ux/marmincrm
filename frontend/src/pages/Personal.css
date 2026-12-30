@@ -1,0 +1,78 @@
+.personal .greeting {
+  background: #102947;
+  color: white;
+  padding: 24px;
+  border-radius: 14px;
+  margin-bottom: 18px;
+}
+.personal .greeting h1 {
+  color: white;
+  margin: 6px 0;
+}
+.personal fieldset {
+  min-width: 0;
+  border: 0;
+  padding: 0;
+  margin: 10px 0;
+}
+.personal .month {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+  text-align: center;
+  margin: 16px 0;
+}
+.personal .month button {
+  min-width: 0;
+  padding: 10px 0;
+  white-space: normal;
+}
+.personal .late {
+  color: #aa2929;
+  font-weight: 600;
+}
+.personal .agenda,
+.personal .progressrow,
+.track {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  padding: 12px 0;
+  border-bottom: 1px solid #e2eaf4;
+}
+.personal .agenda > * {
+  overflow-wrap: anywhere;
+}
+.track progress {
+  accent-color: #087e73;
+  max-width: 100%;
+}
+.personal .month .marked {
+  background: #ccedec;
+  color: #005a53;
+}
+.personal .quiet {
+  background: #edf3fc;
+  color: #183867;
+}
+.personal .split > * {
+  min-width: 0;
+}
+.personal .fields {
+  margin-bottom: 12px;
+}
+.personal textarea {
+  width: 100%;
+  min-height: 70px;
+}
+@media (max-width: 760px) {
+  .personal .split,
+  .personal .fields {
+    grid-template-columns: 1fr;
+  }
+  .personal .month button {
+    font-size: 12px;
+  }
+}

@@ -87,8 +87,7 @@ export default function Hub() {
         {error && <p role="alert">{error}</p>}
         {data && !customer && (
           <p>
-            No customers assigned. Ask your manager to assign an account or
-            training session.
+            No customers available. Check Customer Accounts before opening shared email.
           </p>
         )}
         {customer && current && (

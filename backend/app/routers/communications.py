@@ -1,5 +1,6 @@
 from typing import Literal
 
+from app.core.config import settings
 from app.models import Role
 from app.models import operations_v1 as t
 from app.models.lifecycle import contacts, interactions
@@ -40,6 +41,8 @@ def configure(data: Box, db: DB, user: Employee):
     values["address"] = data.address.lower()
     box = one(db, t.mailboxes, address=values["address"])
     if box:
+        if settings.SINGLE_ADMIN:
+            values["roles"] = box.roles
         change(db, t.mailboxes, box.id, **values)
     else:
         add(db, t.mailboxes, **values)

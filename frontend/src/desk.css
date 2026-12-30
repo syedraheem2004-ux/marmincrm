@@ -278,3 +278,9 @@ body {
     padding: 8px;
   }
 }
+.desk .trackerPreview {border-bottom:1px solid #dbe5ef;padding:12px 0}
+.desk .trackerPreview p {margin:4px 0;color:#845014}
+.desk .trackerCard {width:min(82vw,1140px);white-space:normal;position:sticky;left:12px}
+.desk .trackerCard dl {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(200px,100%),1fr));gap:14px}
+.desk .trackerCard dt {font-size:13px;color:#47617e}
+.desk .trackerCard dd {margin:4px 0;font-weight:600;overflow-wrap:anywhere}

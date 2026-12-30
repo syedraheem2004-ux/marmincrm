@@ -16,6 +16,7 @@ from app.dependencies.auth import (
 
 from app.models.user import User
 from app.models.role import Role
+from app.core.config import settings
 
 from app.schemas.account import (
     AccountCreate,
@@ -62,6 +63,8 @@ def create_customer(
 
     owner_id = current_user.id
 
+    if settings.SINGLE_ADMIN and data.owner_id not in (None,current_user.id):
+        raise HTTPException(403,"Account ownership is automatic")
     if data.owner_id is not None:
 
         if role.name in MANAGER_ROLES:
@@ -180,6 +183,8 @@ def update_customer(
 
     role = db.get(Role, current_user.role_id)
 
+    if settings.SINGLE_ADMIN and "owner_id" in data.model_fields_set and data.owner_id != current_user.id:
+        raise HTTPException(403,"Account ownership is automatic")
     if role.name not in MANAGER_ROLES:
 
         if account.owner_id != current_user.id:

@@ -13,42 +13,57 @@ export default function Sidebar({ workspace }: { workspace?: Workspace }) {
   const match = (s: string) => s.toLowerCase().includes(q.toLowerCase());
   const role = user?.role || "";
   const trainer = role.includes("Train");
-  const inbox = useData<Alert[]>("/team/inbox", 30000);
+  const inbox = useData<Alert[]>(
+    user?.single_admin ? "" : "/team/inbox",
+    30000,
+  );
   const unread = inbox.data?.filter((n) => !n.seen).length;
   useEffect(() => {
     const reload = inbox.refresh;
     window.addEventListener("inbox-read", reload);
     return () => window.removeEventListener("inbox-read", reload);
   }, [inbox.refresh]);
-  const menus = {
-    dashboard: "Home",
-    ...(!trainer && {
-      "my-work": unread ? "My Work (" + unread + ")" : "My Work",
-    }),
-    ...(!trainer && { accounts: "Accounts" }),
-    projects: "Projects",
-    ...([
-      "Super Admin",
-      "Implementation Engineer",
-      "Account Manager",
-      "Management",
-    ].includes(role) && { onboarding: "Onboarding" }),
-    ...([
-      "Super Admin",
-      "Sales Manager",
-      "Account Manager",
-      "Management",
-    ].includes(role) && { billing: "Billing" }),
-    ...([
-      "Super Admin",
-      "Support Engineer",
-      "Account Manager",
-      "Management",
-    ].includes(role) && { support: "Cases" }),
-    ...(role !== "Management" && { operations: "Shared email" }),
-    reports: "Reports",
-    ...(role === "Super Admin" && { administration: "Administration" }),
-  };
+  const menus = user?.single_admin
+    ? {
+        dashboard: "Dashboard",
+        accounts: "Customers",
+        projects: "Projects",
+        tasks: "Tasks & follow-ups",
+        support: "Support tickets",
+        billing: "Billing",
+        operations: "Communications",
+        reports: "Reports",
+        settings: "Settings",
+      }
+    : {
+        dashboard: "Home",
+        ...(!trainer && {
+          "my-work": unread ? "My Work (" + unread + ")" : "My Work",
+        }),
+        ...(!trainer && { accounts: "Accounts" }),
+        projects: "Projects",
+        ...([
+          "Super Admin",
+          "Implementation Engineer",
+          "Account Manager",
+          "Management",
+        ].includes(role) && { onboarding: "Onboarding" }),
+        ...([
+          "Super Admin",
+          "Sales Manager",
+          "Account Manager",
+          "Management",
+        ].includes(role) && { billing: "Billing" }),
+        ...([
+          "Super Admin",
+          "Support Engineer",
+          "Account Manager",
+          "Management",
+        ].includes(role) && { support: "Cases" }),
+        ...(role !== "Management" && { operations: "Shared email" }),
+        reports: "Reports",
+        ...(role === "Super Admin" && { administration: "Administration" }),
+      };
   return (
     <div className="mast">
       <div className="brand">
@@ -73,7 +88,18 @@ export default function Sidebar({ workspace }: { workspace?: Workspace }) {
                   </Link>
                 ))}
               {d?.records
-                .filter((p) => match(p.code + " " + p.name))
+                .filter(
+                  (p) =>
+                    match(p.code + " " + p.name) ||
+                    (user?.single_admin &&
+                      Object.keys(d.fields).some((k) =>
+                        match(String(p[k] ?? "")),
+                      )) ||
+                    (user?.single_admin &&
+                      p.entities?.some((e) =>
+                        [e.tin, e.trn, e.peppol].some((v) => v && match(v)),
+                      )),
+                )
                 .slice(0, 6)
                 .map((p) => (
                   <Link key={p.code} to={"/projects?id=" + p.code}>

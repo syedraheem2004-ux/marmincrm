@@ -4,6 +4,7 @@ export interface User {
     full_name: string;
     email: string;
     role: string;
+    single_admin?: boolean;
 }
 
 export interface AuthResponse {

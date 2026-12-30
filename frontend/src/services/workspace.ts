@@ -35,6 +35,7 @@ export function useData<T>(url: string, interval = 0) {
   const [version, setVersion] = useState(0);
   const { logout } = useAuth();
   useEffect(() => {
+ if(!url)return;
     const controller = new AbortController();
     const fetchData = () =>
       api

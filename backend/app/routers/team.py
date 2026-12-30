@@ -1,5 +1,6 @@
 """Personal queues and role-scoped workload."""
 
+from app.core.config import settings
 from fastapi import APIRouter
 from sqlalchemy import text
 from app.models.team import notifications
@@ -31,6 +32,9 @@ def choose(db, department):
 
 
 def escalate(db):
+    if settings.SINGLE_ADMIN:
+        # The personal dashboard calculates overdue tickets directly.
+        return 0
     overdue = rows(
         db,
         """

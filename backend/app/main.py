@@ -17,7 +17,7 @@ from app.core.config import settings
 
 from app.database.connection import engine
 
-from app.routers import access, team, operations, communications, projects
+from app.routers import personal, access, team, operations, communications, projects
 from app.routers.insights import router as insights_router
 
 from app.routers.work import router as work_router
@@ -99,6 +99,7 @@ async def private_responses(request, call_next):
 
 
 app.include_router(auth_router)
+app.include_router(personal.router)
 app.include_router(access.router)
 app.include_router(team.router)
 app.include_router(projects.router)

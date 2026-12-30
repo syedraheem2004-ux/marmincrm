@@ -1,3 +1,4 @@
+import { useAuth } from "./context/useAuth";
 import { Routes, Route, Navigate } from "react-router-dom";
 import ProtectedRoute from "./components/ProtectedRoute";
 import MyWork from "./pages/MyWork";
@@ -10,6 +11,7 @@ import Desk from "./pages/Desk";
 import "./desk.css";
 
 export default function App() {
+  const solo = useAuth().user?.single_admin;
   return (
     <Routes>
       <Route path="/login" element={<Login />} />
@@ -17,16 +19,22 @@ export default function App() {
         path="/administration"
         element={
           <ProtectedRoute allowedRoles={["Super Admin"]}>
-            <Administration />
+            {solo ? <Navigate replace to="/settings" /> : <Administration />}
           </ProtectedRoute>
         }
       />
       {Object.entries({
-        "my-work": <MyWork />,
+        "my-work": solo ? <Navigate replace to="/dashboard" /> : <MyWork />,
+        tasks: <Desk />,
+        settings: <Desk />,
         accounts: <Accounts />,
         operations: <Hub />,
-        onboarding: <WorkQueue kind="onboarding" key="onboarding" />,
-        support: <WorkQueue kind="support" key="support" />,
+        onboarding: solo ? (
+          <Desk />
+        ) : (
+          <WorkQueue kind="onboarding" key="onboarding" />
+        ),
+        support: solo ? <Desk /> : <WorkQueue kind="support" key="support" />,
         dashboard: <Desk />,
         projects: <Desk />,
         billing: <Desk />,

@@ -7,6 +7,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 class Settings(BaseSettings):
     APP_NAME: str = "Marmin Connect"
+    SINGLE_ADMIN: bool = True
+    SINGLE_ADMIN_ID: int | None = None
     APP_VERSION: str = "1.0.0"
     APP_ENV: str = "development"
 

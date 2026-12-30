@@ -1,11 +1,33 @@
-import { useEffect, useState } from "react";
-import { Link, useLocation, useSearchParams } from "react-router-dom";
+import { Fragment, useEffect, useState } from "react";
+import { Navigate, Link, useLocation, useSearchParams } from "react-router-dom";
 import Sidebar from "../components/Sidebar";
 import { useAuth } from "../context/useAuth";
 import { api, message, useData } from "../services/workspace";
 
 type Entity = Record<string, string | null>;
-type RecordData = {
+import {
+  Personal,
+  Onboard,
+  Tasks,
+  Progress,
+  Contract,
+  CustomerSummary,
+} from "./Personal";
+import { readPrefs } from "./reminders";
+export type RecordData = {
+  checklist?: {
+    customer: boolean;
+    requirements: boolean;
+    testing: boolean;
+    acceptance: boolean;
+    training_na: boolean;
+    erp: string;
+    integration: string;
+  };
+  volume?: number | null;
+  consumed?: number | null;
+  contract_end?: string;
+  payment?: string;
   code: string;
   name: string;
   account_id: number;
@@ -42,10 +64,23 @@ type Patch = Record<string, unknown>;
 type Preview = {
   row: number;
   error?: string;
-  change?: { code: string; fields: Patch; version: number };
+  warnings?: string[];
+  name?: string;
+  change?: {
+    account_id: number | null;
+    code: string;
+    fields: Patch;
+    version: number;
+  };
 };
-const dates = ["estimated", "live", "renewal"];
-const nums = ["scope", "onboarded", "volume"];
+const dates = [
+  "contract_start",
+  "contract_end",
+  "estimated",
+  "live",
+  "renewal",
+];
+const nums = ["consumed", "scope", "onboarded", "volume"];
 const defaults = [
   "code",
   "name",
@@ -70,7 +105,7 @@ function signals(p: RecordData) {
   const items = [];
   if (p.onboarded < p.scope) items.push("Pending EmaraTax");
   if (p.sandbox !== "Yes") items.push("Pending sandbox");
-  if (!p.training) items.push("Pending training");
+  if (!p.training && !p.checklist?.training_na) items.push("Pending training");
   if (p.estimated && String(p.estimated) < today() && !p.live)
     items.push("Overdue");
   if (p.remaining != null && p.remaining <= 90)
@@ -84,7 +119,12 @@ function signals(p: RecordData) {
             : "Renewal ≤90 days",
     );
   if (p.production === "Yes" && !p.live) items.push("Awaiting go-live");
-  if (p.live && String(p.live) <= today()) items.push("Live");
+  if (p.live && String(p.live) <= today())
+    items.push(
+      ["Go-live", "Completed", "Live"].includes(p.phase)
+        ? "Live"
+        : "Review go-live date",
+    );
   return items;
 }
 function saved(key: string): string[] {
@@ -131,6 +171,7 @@ function View({
   storage: string;
 }) {
   const [params, set] = useSearchParams();
+  const solo = !!useAuth().user?.single_admin;
   const role = useAuth().user?.role || "";
   const cases = [
     "Super Admin",
@@ -161,6 +202,11 @@ function View({
   const [msg, notice] = useState("");
   const [page, go] = useState(0);
   const [preview, show] = useState<Preview[]>([]);
+  const [expanded, expand] = useState("");
+  const changed = preview.filter(
+    (r) => r.change && Object.keys(r.change.fields).length,
+  );
+  const [imported, setImported] = useState<string[]>([]);
   const shared = (params.get("columns") || "")
     .split(",")
     .filter((k) => Object.hasOwn(d.fields, k));
@@ -168,8 +214,19 @@ function View({
     shared.includes("code")
       ? shared
       : billing
-        ? ["code", "name", "scope", "volume", "service", "renewal", "remaining"]
-        : defaults,
+        ? [
+            "code",
+            "name",
+            "scope",
+            "volume",
+            ...(solo ? ["consumed", "subscription", "payment"] : []),
+            "service",
+            "renewal",
+            "remaining",
+          ]
+        : solo
+          ? defaults.filter((k) => k !== "team")
+          : defaults,
   );
   const [stars, star] = useState(() => saved(storage + "stars"));
   const [recent] = useState(() => saved(storage + "recent"));
@@ -180,6 +237,16 @@ function View({
   const can = (key: string) => d.editable.includes(key);
   const fields = {
     ...d.fields,
+    ...(solo
+      ? {
+          contract_start: "Contract start",
+          contract_end: "Contract end",
+          consumed: "Used volume",
+          subscription: "Subscription status",
+          invoice: "Invoice reference",
+          payment: "Payment status",
+        }
+      : {}),
     project_type: "Project type",
     manager_id: "Project manager",
     org_id: "Marmin organization ID",
@@ -234,8 +301,7 @@ function View({
   );
   const groups = [
     "All projects",
-    "My projects",
-    "My teams",
+    ...(solo ? [] : ["My projects", "My teams"]),
     "Ready for production",
     "Favorites",
     "Recent",
@@ -260,7 +326,7 @@ function View({
               ? myTeams.has(r.team)
               : filter === "Ready for production"
                 ? r.sandbox === "Yes" &&
-                  r.training &&
+                  (r.training || r.checklist?.training_na) &&
                   r.scope > 0 &&
                   r.onboarded === r.scope &&
                   !r.live
@@ -269,16 +335,20 @@ function View({
                   : filter === "Recent"
                     ? recent.includes(r.code)
                     : filter === "Renewals due"
-                      ? r.remaining != null && r.remaining <= 90
+                      ? r.remaining != null &&
+                        r.remaining <= (solo ? readPrefs(d.me).renewal : 90)
                       : signals(r).includes(filter) || filter === r.phase)) &&
-        Object.keys(fields)
-          .map((k) => r[k])
+        [customer(r.account_id), ...Object.keys(fields).map((k) => r[k])]
           .join(" ")
           .toLowerCase()
           .includes(query.toLowerCase()),
     )
     .sort(
       (a, b) =>
+        (query.trim()
+          ? Number(b.code.toLowerCase() === query.trim().toLowerCase()) -
+            Number(a.code.toLowerCase() === query.trim().toLowerCase())
+          : 0) ||
         String(a[sort.replace(/^-/, "")] ?? "").localeCompare(
           String(b[sort.replace(/^-/, "")] ?? ""),
           undefined,
@@ -312,11 +382,15 @@ function View({
         </label>
       );
     const options =
-      k === "phase"
-        ? phaseList
-        : ["sandbox", "production"].includes(k)
-          ? ["Yes", "No"]
-          : null;
+      k === "payment"
+        ? ["Pending", "Paid", "Overdue"]
+        : k === "subscription"
+          ? ["Active", "Pending", "Paused", "Expired", "Cancelled"]
+          : k === "phase"
+            ? phaseList
+            : ["sandbox", "production"].includes(k)
+              ? ["Yes", "No"]
+              : null;
     return (
       <label key={k}>
         {fields[k]}
@@ -394,7 +468,7 @@ function View({
               record?.[k] ??
                 (k === "phase"
                   ? "Created"
-                  : nums.includes(k) && k !== "volume"
+                  : nums.includes(k) && !["volume", "consumed"].includes(k)
                     ? 0
                     : ""),
             )
@@ -414,6 +488,10 @@ function View({
     );
   }
   const banner = msg && <p role="alert">{msg}</p>;
+  if (!solo && ["/tasks", "/settings"].includes(pathname))
+    return <Navigate to="/dashboard" replace />;
+  if (solo && !["/projects", "/billing"].includes(pathname))
+    return <Personal d={d} refresh={refresh} />;
   if (home)
     return (
       <>
@@ -608,10 +686,10 @@ function View({
               <Link
                 to={"/support?account=" + p.account_id + "&project=" + p.code}
               >
-                Project cases
+                {solo ? "Support tickets" : "Project cases"}
               </Link>
             )}
-            {onboarding && (
+            {!solo && onboarding && (
               <Link
                 to={
                   "/onboarding?account=" + p.account_id + "&project=" + p.code
@@ -622,8 +700,8 @@ function View({
             )}
           </div>
           <p>
-            {p.code} · {p.team || "Unassigned"} · {p.status} · {p.onboarded}/
-            {p.scope} entities
+            {p.code} · {!solo && (p.team || "Unassigned") + " · "} {p.status} ·{" "}
+            {p.onboarded}/{p.scope} entities
           </p>
           <div className="path">
             {phaseList.map((s) => (
@@ -633,7 +711,7 @@ function View({
             ))}
           </div>
           <div className="tools">
-            {tabs
+            {(solo ? [tabs[0], "Onboarding", ...tabs.slice(1)] : tabs)
               .filter(
                 (t) =>
                   (t !== "EmaraTax" || p.entities) &&
@@ -657,7 +735,7 @@ function View({
               [
                 "name",
                 "project_type",
-                "manager_id",
+                ...(solo ? [] : ["manager_id"]),
                 "phase",
                 "status",
                 "team",
@@ -686,6 +764,13 @@ function View({
                 </a>
               </p>
               <p>
+                {solo && (
+                  <strong>
+                    {Math.max(0, p.scope - p.onboarded)} pending ·{" "}
+                    {p.scope ? Math.round((p.onboarded * 100) / p.scope) : 0}%
+                    complete ·{" "}
+                  </strong>
+                )}
                 {String(p.unmatched || 0)} reported completions awaiting
                 individual entity details
               </p>
@@ -720,6 +805,17 @@ function View({
               <p>{signals(p).join(" · ")}</p>
             </>
           )}
+          {solo && tab !== "Onboarding" && <Progress p={p} />}
+          {solo && tab === "Onboarding" && <Onboard p={p} refresh={refresh} />}
+          {solo && tab === "Billing" && <Contract p={p} />}
+          {solo && tab === "Tasks" && (
+            <Tasks
+              d={d}
+              refresh={refresh}
+              project={p.code}
+              account={p.account_id}
+            />
+          )}
           {tab === "Billing" &&
             form(
               [
@@ -729,6 +825,16 @@ function View({
                 "service",
                 "renewal",
                 "remaining",
+                ...(solo
+                  ? [
+                      "contract_start",
+                      "contract_end",
+                      "consumed",
+                      "subscription",
+                      "invoice",
+                      "payment",
+                    ]
+                  : []),
               ],
               p,
             )}
@@ -792,6 +898,7 @@ function View({
             ? "Contracts & renewals"
             : "Projects"}
       </h1>
+      {account && solo && <CustomerSummary d={d} id={account.id} />}
       {account && <Profile id={account.id} />}
       {account && (
         <section className="panel">
@@ -803,7 +910,7 @@ function View({
               </Link>
             )}
             {cases && <Link to={"/support?account=" + account.id}>Cases</Link>}
-            {onboarding && (
+            {!solo && onboarding && (
               <Link to={"/onboarding?account=" + account.id}>Onboarding</Link>
             )}
           </div>
@@ -816,24 +923,30 @@ function View({
             <summary>New project</summary>
             {form(["code", "name", "scope", "project_type", "phase"])}
           </details>
-          <details>
+          <details open={params.has("import")}>
             <summary>Import Excel</summary>
             <p>
-              Use synthetic data only in test environments. One customer per
-              workbook. Match by Project ID. Blank cells preserve existing
-              values. Days remaining recalculates automatically.
+              {solo
+                ? "Match existing projects by ID. For new rows choose a customer below or in preview."
+                : "Select one customer for this workbook."}{" "}
+              Blank cells preserve existing values. Days remaining is calculated
+              from renewal. Use test data locally.
             </p>
             <form
               onChange={() => show([])}
               onSubmit={(e) => {
                 e.preventDefault();
                 const data = new FormData(e.currentTarget);
+                show([]);
+                setImported([]);
                 void run(async () =>
                   show(
                     (
                       await api.post(
-                        "/projects/preview?account_id=" +
-                          data.get("account_id"),
+                        "/projects/preview" +
+                          (data.get("account_id")
+                            ? "?account_id=" + data.get("account_id")
+                            : ""),
                         data,
                       )
                     ).data,
@@ -841,36 +954,138 @@ function View({
                 );
               }}
             >
-              {accountSelect}
-              <input type="file" name="file" accept=".xlsx" required />
+              {solo && !account ? (
+                <label>
+                  Customer account
+                  <select disabled={busy} name="account_id" defaultValue="">
+                    <option value="">
+                      Match by Project ID · multiple customers
+                    </option>
+                    {d.accounts.map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.company_name} · #{a.id}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ) : (
+                accountSelect
+              )}
+              <input
+                disabled={busy}
+                type="file"
+                name="file"
+                accept=".xlsx"
+                required
+              />
               <button disabled={busy}>Preview</button>
             </form>
-            {preview.map((r) => r.error ? (
-              <p role="alert" key={r.row}>Row {r.row} · {r.error}</p>
-            ) : (
-              <details key={r.row}>
-                <summary>
-                  Row {r.row} ·{" "}
-                  {r.error ||
-                    (r.change?.version ? "Update " : "Create ") +
-                      r.change?.code}
-                </summary>
-                {Object.entries(r.change?.fields ?? {}).map(([k, v]) => (
-                  <p key={k}>
-                    {fields[k]} · {String(v)}
-                  </p>
-                ))}
-              </details>
-            ))}
+            {!!preview.length && (
+              <p role="status">
+                {preview.length} rows · {changed.length} changes ·{" "}
+                {preview.filter((r) => r.error).length} errors ·{" "}
+                {changed.filter((r) => !r.change?.account_id).length} need a
+                customer
+              </p>
+            )}
+            {preview.map((r) =>
+              r.error ? (
+                <p role="alert" key={r.row}>
+                  Row {r.row} · {r.error}
+                </p>
+              ) : (
+                <div key={r.row} className="trackerPreview">
+                  <strong>{r.name}</strong> ·{" "}
+                  {r.change?.version ? (
+                    customer(r.change.account_id!)
+                  ) : (
+                    <label>
+                      Customer for row {r.row}{" "}
+                      <select
+                        disabled={busy}
+                        value={r.change?.account_id || ""}
+                        onChange={(e) =>
+                          show(
+                            preview.map((x) =>
+                              x === r
+                                ? {
+                                    ...x,
+                                    change: {
+                                      ...x.change!,
+                                      account_id:
+                                        Number(e.target.value) || null,
+                                    },
+                                  }
+                                : x,
+                            ),
+                          )
+                        }
+                      >
+                        <option value="">Choose customer</option>
+                        {d.accounts.map((a) => (
+                          <option key={a.id} value={a.id}>
+                            {a.company_name} · #{a.id}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+                  {r.warnings?.map((w) => (
+                    <p key={w}>{w}</p>
+                  ))}
+                  <details>
+                    <summary>
+                      Row {r.row} ·{" "}
+                      {r.error ||
+                        (r.change?.version
+                          ? Object.keys(r.change.fields).length
+                            ? "Update "
+                            : "Unchanged "
+                          : "Create ") + r.change?.code}
+                    </summary>
+                    {Object.entries(r.change?.fields ?? {}).map(([k, v]) => (
+                      <p key={k}>
+                        {fields[k]} · {String(v)}
+                      </p>
+                    ))}
+                  </details>
+                </div>
+              ),
+            )}
             {!!preview.length && (
               <button
-                disabled={busy || preview.some((r) => r.error)}
-                onClick={() => void commit(preview.map((r) => r.change!))}
+                disabled={
+                  busy ||
+                  !changed.length ||
+                  preview.some((r) => r.error || !r.change?.account_id)
+                }
+                onClick={() =>
+                  void run(async () => {
+                    await api.post(
+                      "/projects",
+                      changed.map((r) => r.change),
+                    );
+                    setImported(changed.map((r) => r.change!.code));
+                    show([]);
+                    refresh();
+                    notice("Workbook applied");
+                  })
+                }
               >
                 Apply workbook
               </button>
             )}
           </details>
+          {!!imported.length && (
+            <div className="tools">
+              Saved {imported.length} projects{" "}
+              {imported.slice(0, 8).map((code) => (
+                <Link key={code} to={"/projects?id=" + code}>
+                  {code}
+                </Link>
+              ))}
+            </div>
+          )}
           <button
             disabled={busy}
             onClick={() =>
@@ -942,6 +1157,28 @@ function View({
               search(e.target.value);
             }}
           />
+          {solo && (
+            <button
+              onClick={() => {
+                toggle(false);
+                columns(Object.keys(d.fields));
+                go(0);
+              }}
+            >
+              All 25 columns
+            </button>
+          )}
+          {solo && (
+            <button
+              onClick={() => {
+                toggle(false);
+                columns(defaults.filter((k) => k !== "team"));
+                go(0);
+              }}
+            >
+              Compact view
+            </button>
+          )}
           <button onClick={() => toggle(!board)}>
             {board ? "Table" : "Board"}
           </button>
@@ -990,7 +1227,9 @@ function View({
             </button>
           ))}
           {account && <button onClick={() => set({})}>All accounts</button>}
-          <span>{rows.length} {rows.length === 1 ? "record" : "records"}</span>
+          <span>
+            {rows.length} {rows.length === 1 ? "record" : "records"}
+          </span>
         </div>
         <details>
           <summary>Columns</summary>
@@ -1024,8 +1263,14 @@ function View({
               );
             }}
           >
-            <input placeholder="Team allocated" name="team" required />
-            <button disabled={busy}>Assign {selected.length} projects</button>
+            {solo ? (
+              <input placeholder="Status" name="status" required />
+            ) : (
+              <input placeholder="Team allocated" name="team" required />
+            )}
+            <button disabled={busy}>
+              {solo ? "Update" : "Assign"} {selected.length} projects
+            </button>
           </form>
         )}
         {!rows.length && (
@@ -1086,44 +1331,99 @@ function View({
                 </thead>
                 <tbody>
                   {rows.slice(page * 25, page * 25 + 25).map((r) => (
-                    <tr key={r.code + "-" + r.version}>
-                      <td>
-                        {can("team") && (
-                          <input
-                            type="checkbox"
-                            aria-label={"Select " + r.code}
-                            checked={selected.includes(r.code)}
-                            onChange={() =>
-                              select(
-                                selected.includes(r.code)
-                                  ? selected.filter((c) => c !== r.code)
-                                  : [...selected, r.code],
-                              )
-                            }
-                          />
-                        )}
-                      </td>
-                      {cols.map((k) => (
-                        <td key={k}>
-                          {["code", "name"].includes(k) ? (
-                            <Link to={link(r)}>{String(r[k])}</Link>
-                          ) : ["team", "status"].includes(k) && can(k) ? (
+                    <Fragment key={r.code + "-" + r.version}>
+                      <tr>
+                        <td>
+                          {solo && (
+                            <button
+                              aria-expanded={expanded === r.code}
+                              aria-label={"View tracker " + r.code}
+                              onClick={() =>
+                                expand(expanded === r.code ? "" : r.code)
+                              }
+                            >
+                              View
+                            </button>
+                          )}
+                          {can("team") && (
                             <input
-                              aria-label={k}
-                              defaultValue={String(r[k])}
-                              onBlur={(e) => {
-                                if (e.target.value !== r[k])
-                                  void commit([
-                                    change(r, { [k]: e.target.value }),
-                                  ]);
-                              }}
+                              type="checkbox"
+                              aria-label={"Select " + r.code}
+                              checked={selected.includes(r.code)}
+                              onChange={() =>
+                                select(
+                                  selected.includes(r.code)
+                                    ? selected.filter((c) => c !== r.code)
+                                    : [...selected, r.code],
+                                )
+                              }
                             />
-                          ) : (
-                            String(r[k] ?? "—")
                           )}
                         </td>
-                      ))}
-                    </tr>
+                        {cols.map((k) => (
+                          <td key={k}>
+                            {["code", "name"].includes(k) ? (
+                              <Link to={link(r)}>{String(r[k])}</Link>
+                            ) : ["team", "status"].includes(k) && can(k) ? (
+                              <input
+                                aria-label={k}
+                                defaultValue={String(r[k])}
+                                onBlur={(e) => {
+                                  if (e.target.value !== r[k])
+                                    void commit([
+                                      change(r, { [k]: e.target.value }),
+                                    ]);
+                                }}
+                              />
+                            ) : (
+                              String(r[k] ?? "—")
+                            )}
+                          </td>
+                        ))}
+                      </tr>
+                      {expanded === r.code && (
+                        <tr>
+                          <td colSpan={cols.length + 1}>
+                            <section className="trackerCard">
+                              <div className="tools">
+                                <b>
+                                  {customer(r.account_id)} · {r.name}
+                                </b>
+                                {[
+                                  "Onboarding",
+                                  "EmaraTax",
+                                  "Billing",
+                                  "Tasks",
+                                  "Activity",
+                                ].map((t) => (
+                                  <Link key={t} to={link(r, t)}>
+                                    {t}
+                                  </Link>
+                                ))}
+                                <Link
+                                  to={
+                                    "/support?project=" +
+                                    r.code +
+                                    "&account=" +
+                                    r.account_id
+                                  }
+                                >
+                                  Support
+                                </Link>
+                              </div>
+                              <dl>
+                                {Object.entries(d.fields).map(([k, label]) => (
+                                  <div key={k}>
+                                    <dt>{label}</dt>
+                                    <dd>{String(r[k] ?? "") || "—"}</dd>
+                                  </div>
+                                ))}
+                              </dl>
+                            </section>
+                          </td>
+                        </tr>
+                      )}
+                    </Fragment>
                   ))}
                 </tbody>
               </table>
@@ -1164,6 +1464,7 @@ function WorkAlerts() {
 }
 
 function Profile({ id }: { id: number }) {
+  const solo = useAuth().user?.single_admin;
   const root = "/projects/accounts/" + id;
   const { data, error, refresh } = useData<{
     owner: string;
@@ -1185,7 +1486,7 @@ function Profile({ id }: { id: number }) {
       <section className="panel">
         <h2>Account details</h2>
         {error || msg}
-        <p>Owner · {data?.owner}</p>
+        {!solo && <p>Owner · {data?.owner}</p>}
         <p>
           {data?.industry} · {data?.erp}
         </p>
@@ -1227,8 +1528,12 @@ function Profile({ id }: { id: number }) {
         <h2>Related work</h2>
         {data?.work.map((w) => (
           <p key={w.id}>
-            <Link to={"/" + w.kind + "?account=" + id}>{w.title}</Link> ·{" "}
-            {w.project_code} · {w.status}
+            <Link
+              to={"/" + w.kind + (solo ? "?item=" + w.id : "?account=" + id)}
+            >
+              {w.title}
+            </Link>{" "}
+            · {w.project_code} · {w.status}
           </p>
         ))}
       </section>

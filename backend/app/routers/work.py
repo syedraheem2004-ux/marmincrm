@@ -2,6 +2,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Literal
 
 from app.routers.team import choose, notify
+from app.core.config import settings
 from app.models.projects import projects
 from app.models import Account, Role, User, WorkItem
 from app.routers.success import DB, Employee, Input, require, role, rows
@@ -230,7 +231,7 @@ def listing(kind: Kind, db: DB, user: Employee):
         items=[
             {**i, "status": "New" if i.status == "Open" else i.status} for i in items
         ],
-        engineers=staff,
+        engineers=[] if settings.SINGLE_ADMIN else staff,
         checks=CHECKS,
         approvals=APPROVALS,
     )
@@ -260,6 +261,10 @@ def create(kind: Kind, data: Request, db: DB, user: Employee):
             account.status == "prospect", "Only prospects can start onboarding", 409
         )
         account.status = "onboarding"
+    if settings.SINGLE_ADMIN:
+        require(
+            not data.assignee and not data.auto_assign, "Ownership is automatic", 422
+        )
     if data.auto_assign:
         require(not data.assignee, "Choose automatic or manual assignment", 422)
         data.assignee = choose(db, ENGINEERS[kind])
@@ -270,6 +275,8 @@ def create(kind: Kind, data: Request, db: DB, user: Employee):
         created_by=user.id,
         status=STEPS[kind][0],
     )
+    if settings.SINGLE_ADMIN:
+        item.assignee = user.id
     if kind == "support":
         item.deadline = datetime.now(timezone.utc) + timedelta(hours=SLA[item.priority])
     db.add(item)
@@ -313,6 +320,10 @@ class Event(Input):
 @router.post("/work/{kind}/{key}/events")
 def update(kind: Kind, key: int, data: Event, db: DB, user: Employee):
     action = data.kind
+    if settings.SINGLE_ADMIN:
+        require(
+            action != "Assignment" and not data.assignee, "Ownership is automatic", 422
+        )
     item = get_item(db, user, kind, key, False)
     if (
         action in CHECKS.get(item.status, {})
@@ -393,12 +404,14 @@ def update(kind: Kind, key: int, data: Event, db: DB, user: Employee):
             )
         responsible = None
         if action in CHECKS.get(item.status, {}):
-            responsible = data.assignee or item.assignee
+            responsible = (
+                user.id if settings.SINGLE_ADMIN else data.assignee or item.assignee
+            )
             engineer = db.get(User, responsible) if responsible else None
             require(
                 engineer
                 and engineer.is_active
-                and role(db, engineer) == ENGINEERS[kind],
+                and (settings.SINGLE_ADMIN or role(db, engineer) == ENGINEERS[kind]),
                 "Assign an active implementation engineer",
                 422,
             )
@@ -410,7 +423,11 @@ def update(kind: Kind, key: int, data: Event, db: DB, user: Employee):
                 ),
                 None,
             )
-            if responsible != prior and responsible != item.assignee:
+            if (
+                not settings.SINGLE_ADMIN
+                and responsible != prior
+                and responsible != item.assignee
+            ):
                 notify(
                     db,
                     responsible,
@@ -482,6 +499,61 @@ def download(kind: Kind, key: int, document: int, db: DB, user: Employee):
 @router.patch("/work/{kind}/{key}")
 def advance(kind: Kind, key: int, data: Progress, db: DB, user: Employee):
     item = get_item(db, user, kind, key)
+    if settings.SINGLE_ADMIN:
+        if kind == "support":
+            transitions = {
+                "New": ["In progress", "Resolved"],
+                "Open": ["In progress", "Resolved"],
+                "Assigned": ["In progress", "Resolved"],
+                "In progress": ["Awaiting customer", "Resolved"],
+                "Awaiting customer": ["In progress", "Resolved"],
+                "Resolved": ["Closed", "In progress"],
+                "Closed": ["In progress"],
+            }
+            require(
+                data.status in transitions.get(item.status, []),
+                "Refresh the ticket before updating",
+                409,
+            )
+            if data.status == "Resolved":
+                require(data.note.strip(), "Resolution notes required", 422)
+            if item.status in ("Resolved", "Closed") and data.status == "In progress":
+                item.completed_at = None
+                item.escalated = False
+                item.sla_notified = False
+                item.deadline = datetime.now(timezone.utc) + timedelta(
+                    hours=SLA[item.priority]
+                )
+            if data.status in ("Resolved", "Closed") and not item.completed_at:
+                item.completed_at = datetime.now(timezone.utc)
+        else:
+            require(
+                item.status in STEPS[kind]
+                and data.status in STEPS[kind]
+                and STEPS[kind].index(data.status)
+                == STEPS[kind].index(item.status) + 1,
+                "Invalid stage",
+                409,
+            )
+            require(
+                not item.project_code,
+                "Use the project checklist to advance linked work",
+                409,
+            )
+            if data.status == "Live":
+                require(
+                    data.note.strip(),
+                    "Record customer acceptance and activation confirmation",
+                    422,
+                )
+                account = db.get(Account, item.account_id, with_for_update=True)
+                require(account.status != "inactive", "Customer is archived", 409)
+                account.status = "active"
+                item.completed_at = datetime.now(timezone.utc)
+        item.status = data.status
+        record(db, item, user, "Status", "Stage", item.status, data.note)
+        db.commit()
+        return {"id": item.id, "status": item.status}
     steps = STEPS[kind]
     current = "New" if item.status == "Open" else item.status
     require(

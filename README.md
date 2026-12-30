@@ -2,11 +2,28 @@
 
 Internal CRM built with FastAPI, SQLAlchemy, Alembic, PostgreSQL, React, TypeScript and Vite.
 
+## Single administrator workflow, phases 63–80
+
+The default is SINGLE_ADMIN=true. Use the existing active Super Admin. With multiple active admins set SINGLE_ADMIN_ID in backend/.env to the intended numeric user ID for that database before restarting the API. Without a pin, exactly one active Super Admin must exist. A wrong pin blocks access. Never copy a local ID to a different database without verifying it there. The original employee workflow is available with SINGLE_ADMIN=false after restarting and signing in again. This re-enables eligible employee logins. No records are removed by switching modes. Existing team assignments remain historical and may need review when switching back.
+
+1. Open Dashboard for the daily summary and items needing attention. Search for a company, project, TIN, TRN or Peppol ID.
+2. In Customers, open a company name to see its contacts, projects, tickets and next follow-up. Create projects from Projects or use Dashboard → Import Excel to match your tracker by Project ID. Review row errors before applying.
+3. Open a project and choose Onboarding. Confirm the milestones and record actual progress. ERP, API integration and training can be marked N/A. EmaraTax tracks entities and reconciles prior imported totals. For go-live confirm a nonzero completed scope, sandbox and production access, checklist, acceptance and a go-live date no later than today. Review prior standalone onboarding records from Dashboard.
+4. Use Tasks & follow-ups to schedule, edit, defer or complete work. A repeating task creates its next occurrence on completion. Calendar and Timeline combine deadlines and reminders. Existing undated tasks remain on projects.
+5. In Support tickets, open a ticket and record resolution notes to resolve it directly. Close it or reopen it with a fresh SLA. No engineer assignment is required.
+6. In Billing open a project to record volume, usage, contract dates, invoice reference, payment and subscription status. Communications retains the existing shared email simulation. No external provision, payment or government submission occurs.
+7. Reports exports the original A–Y tracker on sheet one and read-only summaries for billing and onboarding on separate sheets. Import reads only sheet one. The agenda is also available as CSV. Protect exported customer information.
+8. Settings controls per-browser reminders and password changes. Reminders appear in the app. No background email scheduler is installed. Password changes revoke prior sessions.
+
+The existing e062team schema supports this workflow without a new migration. From backend, with matching PostgreSQL client utilities on PATH, run `.venv\Scripts\python -m app.scripts.backup_local` to save a private PostgreSQL archive under MarminBackups in your home folder. It is unencrypted and excludes configuration and external files. Keep it outside Git and protect it separately. Test recovery with pg_restore --exit-on-error against a fresh, empty database. Never restore over live data.
+
+For regression testing from backend run `.venv\Scripts\python tests/integration.py --solo --uat --browser` and repeat without --solo for team mode. Here --uat serves a local build using disposable PostgreSQL and synthetic users. It does not connect to cloud UAT.
+
 ## Staging on Render and Neon
 
 See [the staging guide](STAGING.md) for free-plan deployment, synthetic data, the administrator automation control, verification and rollback. The root Dockerfile serves the UI and API together. Local Compose remains separate.
 
-## Project workspace
+## Team mode project workspace
 
 Use Home for assignments, readiness and deadlines. Search across visible projects and accounts from the top navigation. The workbook tracker is an internal implementation tool. The [Marmin API documentation](https://docs.ae.marmin.ai/docs) distinguishes businesses, partners and SFTP. A tracker import does not submit invoices, authenticate to Marmin, set up Peppol or grant production access. Use synthetic data in test environments. OPERATIONS.md describes the previous release.
 
@@ -52,7 +69,7 @@ Open [Marmin Connect](http://127.0.0.1:5173), [API documentation](http://127.0.0
 
 After installing backend requirements, verify the target, back up important data and run `.venv\Scripts\python -m alembic upgrade head` from backend. Check with `.venv\Scripts\python -m alembic check`. Revision d061projects adds crm_projects and an optional project_code link on work_items after c03147aa2026. Historical sales, subscriptions, tax suffixes and course records remain in the database. There is no automatic inference of complete identifiers or training completion from old records.
 
-## Employee access and My Work
+## Team mode employee access and My Work
 
 Revision `e062team` follows `d061projects`. Existing employees retain their sign-in flow.
 
@@ -66,7 +83,7 @@ Onboarding and Cases each have their own engineer. Project manager, task owner a
 
 On creation, Automatic selects the active departmental engineer with the fewest open assignments. Manual selection and leaving work unassigned remain available. To run SLA escalation continuously from backend, run `.venv\Scripts\python -m app.scripts.operations_worker`. This also processes approved local messages and customer signals. Administration → Run automation now triggers a single scan. Each overdue unresolved case generates one in-app alert per active administrator, Management user and applicable account manager. An always-on worker is not part of the free UAT deployment.
 
-## Employee guide
+## Team mode employee guide
 
 1. In Accounts, open a customer name to review related projects, contacts and work. Use an active UAE customer for EmaraTax. An employee with project creation rights can start a project or import a workbook.
 2. Use Projects to sort, select columns, filter by team, save views in this browser, share a filtered URL or switch to Board. Drag changes the internal implementation phase. Inline team and status changes save on leaving the field. Selected records can be assigned to a team together. Project manager assignment does not grant account permissions.
@@ -78,7 +95,11 @@ On creation, Automatic selects the active departmental engineer with the fewest 
 
 ## Workbook import
 
-Select Projects → Import Excel → customer → Preview. Each file applies to one customer. Split mixed-customer workbooks before import. The first worksheet must have the 25 tracker headers in A through Y in order. Export all projects supplies the header layout. The importer skips title rows, accepts quoted headers and Excel dates, and reads up to 1,000 records from a workbook of at most 4 MB.
+In single-admin mode use Dashboard → Import Excel. Keep Match by Project ID for a workbook spanning multiple customers. Preview resolves known IDs to their existing customers. Choose the customer beside each new row, or set one customer before preview for a single-customer file. Create any missing customers under Customers first. Project names do not identify companies reliably. Team mode requires one customer per workbook.
+
+Review warnings and expand a row to see changes. Errors and missing assignments block Apply workbook. Apply writes changed rows together. An unchanged repeat upload creates no new history. Blank cells preserve previous values. The tracker does not certify missing onboarding steps for go-live. Search by customer or tracker value, use View beside a result for the full record, or choose All 25 columns. The last column derives from the next renewal date. Format identifiers and telephone numbers as text to preserve leading zeros.
+
+The first worksheet must have the 25 tracker headers in A through Y in order. Export all projects supplies the header layout. The importer skips title rows, accepts quoted headers and Excel dates, and reads up to 1,000 records from a workbook of at most 4 MB.
 
 | Columns | Destination |
 | --- | --- |
@@ -90,7 +111,7 @@ Select Projects → Import Excel → customer → Preview. Each file applies to 
 | T–W | Sandbox access, estimate, production access and go-live date |
 | X–Y | Renewal date and calculated days remaining |
 
-Use Yes or No for access and ISO dates for text dates. Store IDs and phone numbers as text. Formulas outside Y are rejected. Column Y is recalculated on read. Blank cells keep prior values. IDs match existing projects globally. Review every change before applying. Duplicate IDs, invalid dates, conflicting account mappings and totals above scope block the batch. The sample with 211 onboarded against 29 scoped requires source correction. No customer data is bundled in the repository.
+Use Yes or No for access and ISO dates for text dates. Store IDs and phone numbers as text. Formulas outside Y are rejected. Column Y is recalculated on read. Blank cells keep prior values. IDs match existing projects globally. Review every change before applying. Duplicate IDs, invalid dates, conflicting account mappings and totals above scope block the batch. For example, 211 onboarded against 29 scoped requires source correction. No customer data is bundled in the repository.
 
 ## Verification
 

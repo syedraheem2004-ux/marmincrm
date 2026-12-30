@@ -62,7 +62,8 @@ def check(base, password):
         )["access_token"]
 
     admin = login("admin")
-    agent = login("agent")
+    if "--solo" not in sys.argv:
+        agent = login("agent")
 
     def api(path, *args, **kwargs):
         return call(path, *args, token=admin, **kwargs)
@@ -72,7 +73,8 @@ def check(base, password):
         "/auth/login", {"email": "admin@example.com", "password": "wrong"}, expected=401
     )
     call("/accounts", token="invalid", expected=401)
-    call("/automation/run", {}, token=agent, expected=403)
+    if "--solo" not in sys.argv:
+        call("/automation/run", {}, token=agent, expected=403)
     assert api("/automation/run", {})["delivered"] == 0
     api("/leads", expected=404)
     api("/opportunities", expected=404)
@@ -100,6 +102,162 @@ def check(base, password):
             volume=240000,
         ),
     )
+    if "--solo" in sys.argv:
+        call(
+            "/auth/login",
+            {"email": "agent@example.com", "password": password},
+            expected=401,
+        )
+        assert api("/auth/me")["single_admin"]
+        api("/employees", expected=403)
+        api("/projects", [change])
+        linked = api(
+            "/work/onboarding",
+            dict(account_id=key, title="Existing implementation", project_code="P001"),
+            expected=201,
+        )
+        update = dict(code="P001", account_id=key, version=1)
+        api("/projects", [dict(update, fields=dict(phase="Go-live"))], expected=422)
+        api("/projects", [dict(update, fields=dict(phase="Requirements", consumed=20))])
+        p = api("/projects")["records"][0]
+        assert p["consumed"] == 20 and p["entities"][0]["tin"] == entity["tin"]
+        second = dict(entity, name="Second", tin="0123456788", trn="012345678800001")
+        ready = dict(
+            customer=True,
+            requirements=True,
+            testing=True,
+            acceptance=True,
+            erp="Done",
+            integration="N/A",
+            training_na=True,
+        )
+        api(
+            "/projects",
+            [
+                dict(
+                    update,
+                    version=2,
+                    fields=dict(
+                        phase="Go-live",
+                        entities=[entity, second],
+                        sandbox="Yes",
+                        production="Yes",
+                        live="2025-01-01",
+                        checklist=ready,
+                    ),
+                )
+            ],
+        )
+        assert any(
+            w["id"] == linked["id"] and w["status"] == "Live"
+            for w in api("/work/onboarding")["items"]
+        )
+        assert api("/projects")["records"][0]["onboarded"] == 2
+        api(
+            "/projects",
+            [
+                dict(
+                    update,
+                    version=3,
+                    fields=dict(contract_start="2027-01-01", contract_end="2025-01-01"),
+                )
+            ],
+            expected=422,
+        )
+        task = dict(
+            account_id=key, title="Check", due="2030-01-01", repeat=2, project="P001"
+        )
+        tid = api("/personal/tasks", task)["id"]
+        path = f"/personal/tasks/{tid}"
+        api(path, dict(version=1, task=dict(task, waiting=True)), method="PATCH")
+        api(path, dict(version=1, done=True), method="PATCH", expected=409)
+        api(path, dict(version=2, done=True), method="PATCH")
+        assert any(t["due"] == "2030-01-03" for t in api("/personal/tasks"))
+        api("/personal/history")
+        from io import BytesIO
+        from openpyxl import load_workbook
+
+        req = Request(
+            base + "/projects/export", headers={"Authorization": "Bearer " + admin}
+        )
+        with urlopen(req) as response:
+            report = load_workbook(BytesIO(response.read()))
+            assert report.sheetnames == ["Projects", "Billing", "Onboarding"]
+            assert report["Billing"]["D2"].value == 20
+            assert report["Onboarding"]["E2"].value == 2
+            report.close()
+        from app.services.project_sheet import export_sheet
+
+        def preview(items, suffix=""):
+            boundary = secrets.token_hex(16)
+            raw = export_sheet(items)
+            body = (
+                f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="check.xlsx"\r\n\r\n'.encode()
+                + raw
+                + f"\r\n--{boundary}--\r\n".encode()
+            )
+            req = Request(
+                base + "/projects/preview" + suffix,
+                data=body,
+                headers={
+                    "Authorization": "Bearer " + admin,
+                    "Content-Type": "multipart/form-data; boundary=" + boundary,
+                },
+            )
+            with urlopen(req) as res:
+                return json.load(res)
+
+        other = api(
+            "/accounts",
+            dict(company_name="ZZ Test account", country="UAE"),
+            expected=201,
+        )["id"]
+        batch = [
+            dict(code="P001", status="Tracking"),
+            dict(
+                code="00022",
+                name="New test",
+                scope=1,
+                onboarded=0,
+                phone="001234",
+                volume=0,
+            ),
+        ]
+        assert all("error" in r for r in preview([batch[0], batch[0]]))
+        assert "error" in preview([batch[0]], "?account_id=" + str(other))[0]
+        assert "error" in preview([dict(name="Missing ID")])[0]
+        assert "error" in preview([dict(batch[1], phase="Completed")])[0]
+        first, new = [r["change"] for r in preview(batch)]
+        assert first["account_id"] == key and first["fields"] == {"status": "Tracking"}
+        assert new["account_id"] is None
+        new["account_id"] = other
+        api("/projects", [first, dict(new, version=99)], expected=409)
+        assert preview(batch)[0]["change"] == first
+        api("/projects", [first, new])
+        replay = preview(batch)
+        assert [r["change"]["account_id"] for r in replay] == [key, other]
+        assert not any(r["change"]["fields"] for r in replay)
+        data = {p["code"]: p for p in api("/projects")["records"]}
+        assert data["P001"]["consumed"] == 20 and len(data["P001"]["entities"]) == 2
+        assert (
+            data["P001"]["renewal"] == "2030-01-01"
+            and data["00022"]["phone"] == "001234"
+        )
+        assert data["00022"]["volume"] == 0
+        print(
+            "PASS mixed account sync, no-op, rollback, duplicates, leading zeros, preservation and go-live guard"
+        )
+        replacement = secrets.token_hex(25)
+        api("/personal/password", dict(current=password, password=replacement))
+        api("/auth/me", expected=401)
+        admin = call(
+            "/auth/login", dict(email="admin@example.com", password=replacement)
+        )["access_token"]
+        api("/personal/password", dict(current=replacement, password=password))
+        print(
+            "PASS restricted login, project progression, entity preservation and versioned recurring tasks"
+        )
+        return
     call("/projects", [change], token=agent, expected=403)
     api("/projects", [change])
     api("/projects", [change], expected=409)
@@ -423,6 +581,7 @@ def main():
             DB_USER="crmtest",
             DB_PASSWORD=password,
             APP_ENV="test",
+            SINGLE_ADMIN="false",
             JWT_SECRET_KEY=secrets.token_hex(48),
         )
         pwfile = Path(folder) / "init.txt"
@@ -547,6 +706,16 @@ print("PASS 56: isolated demo boot twice without password reset")
                         )
                     )
                 session.commit()
+                if "--solo" in sys.argv:
+                    os.environ.update(
+                        SINGLE_ADMIN="true",
+                        SINGLE_ADMIN_ID=str(
+                            session.query(User)
+                            .filter_by(email="admin@example.com")
+                            .one()
+                            .id
+                        ),
+                    )
             engine.dispose()
             if "--uat" in sys.argv:
                 target = str(Path(folder) / "browser-dist")
@@ -591,6 +760,37 @@ print("PASS 56: isolated demo boot twice without password reset")
                         time.sleep(0.15)
                 base = "http://127.0.0.1:" + str(http)
                 check(base, password)
+                if "--solo" in sys.argv:
+                    from app.scripts.backup_local import backup
+
+                    archive = backup(folder)
+                    conn_env = {
+                        **os.environ,
+                        "PGPASSWORD": password,
+                        "PGHOST": "127.0.0.1",
+                        "PGPORT": dbport,
+                        "PGUSER": "crmtest",
+                    }
+                    run("createdb", "restore_check", env=conn_env)
+                    run(
+                        "pg_restore",
+                        "--exit-on-error",
+                        "-d",
+                        "restore_check",
+                        str(archive),
+                        env=conn_env,
+                    )
+                    run(
+                        "psql",
+                        "-d",
+                        "restore_check",
+                        "-v",
+                        "ON_ERROR_STOP=1",
+                        "-c",
+                        "SELECT 1/count(*) FROM users",
+                        env=conn_env,
+                    )
+                    print("PASS local backup and disposable restore")
                 if "--uat" in sys.argv:
                     for path in (
                         "/",
@@ -620,6 +820,33 @@ print("PASS 56: isolated demo boot twice without password reset")
                 if "--browser" in sys.argv:
                     from app.services.project_sheet import export_sheet
 
+                    if "--sample" in sys.argv and "--solo" in sys.argv:
+                        from openpyxl import load_workbook
+
+                        sample = Path(sys.argv[sys.argv.index("--sample") + 1]).resolve(
+                            strict=True
+                        )
+                        book = load_workbook(sample, read_only=True)
+                        from datetime import datetime
+
+                        values = next(
+                            book.worksheets[0].iter_rows(
+                                min_row=4, max_row=4, max_col=24, values_only=True
+                            )
+                        )
+                        os.environ["TRACKER_EXPECT"] = json.dumps(
+                            [
+                                v.date().isoformat()
+                                if isinstance(v, datetime)
+                                else str(v).strip()
+                                if v is not None
+                                else "—"
+                                for v in values
+                            ]
+                        )
+                        book.close()
+                        os.environ["TRACKER_SAMPLE"] = str(sample)
+
                     for count in (2, 211):
                         Path(folder, f"sample{count}.xlsx").write_bytes(
                             export_sheet(
@@ -639,7 +866,9 @@ print("PASS 56: isolated demo boot twice without password reset")
                         )
                     run(
                         "node",
-                        "../frontend/tests/browser.mjs",
+                        "../frontend/tests/solo.mjs"
+                        if "--solo" in sys.argv
+                        else "../frontend/tests/browser.mjs",
                         base,
                         folder,
                         env={**os.environ, "TEST_LOGIN": password},

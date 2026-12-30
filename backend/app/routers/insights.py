@@ -133,6 +133,7 @@ def run_automation(db: DB, user: Employee):
 
 @router.get("/employees")
 def employees(db: DB, user: Employee):
+    require(not settings.SINGLE_ADMIN)
     admin(db, user)
     return dict(
         mail_ready=bool(
@@ -171,6 +172,7 @@ def employees(db: DB, user: Employee):
 
 @router.post("/employees", status_code=201)
 def provision(data: EmployeeCreate, db: DB, user: Employee):
+    require(not settings.SINGLE_ADMIN)
     admin(db, user)
     require(db.get(Role, data.role_id), "Unknown role", 422)
     employee = User(
@@ -206,6 +208,7 @@ def provision(data: EmployeeCreate, db: DB, user: Employee):
 
 @router.patch("/employees/{key}")
 def update_employee(key: int, data: Change, db: DB, user: Employee):
+    require(not settings.SINGLE_ADMIN)
     admin(db, user)
     require(user.id != key, "Cannot change your own access", 409)
     employee = db.get(User, key, with_for_update=True)

@@ -1,3 +1,5 @@
+from app.core.config import settings
+from app.core.solo import admitted
 from app.dependencies.auth import get_current_user
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
@@ -45,7 +47,7 @@ def login(
         user.password_hash if user else DUMMY_HASH
     )
 
-    if not user or not password_valid or not user.is_active:
+    if not user or not password_valid or not user.is_active or not admitted(db,user):
         raise HTTPException(
             status_code=401,
             detail="Invalid email or password"
@@ -71,7 +73,7 @@ def login(
             id=user.id,
             full_name=user.full_name,
             email=user.email,
-            role=role.name
+            role=role.name, single_admin=settings.SINGLE_ADMIN
         )
     )
 
@@ -93,5 +95,5 @@ def get_profile(
         id=current_user.id,
         full_name=current_user.full_name,
         email=current_user.email,
-        role=role.name
+        role=role.name, single_admin=settings.SINGLE_ADMIN
     )

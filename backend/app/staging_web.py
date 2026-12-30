@@ -60,6 +60,8 @@ def mount_ui(app, folder):
         "login",
         "dashboard",
         "my-work",
+        "tasks",
+        "settings",
         "accounts",
         "projects",
         "billing",

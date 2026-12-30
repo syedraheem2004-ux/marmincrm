@@ -8,6 +8,7 @@ import smtplib
 import ssl
 
 import jwt
+from app.core.solo import admitted
 from fastapi import APIRouter, BackgroundTasks, HTTPException
 from pydantic import BaseModel, EmailStr, Field, SecretStr
 from sqlalchemy import select
@@ -89,7 +90,7 @@ def recover(email):
         user = db.scalar(
             select(User).where(User.email == email, User.is_active).with_for_update()
         )
-        if not user or (
+        if not user or not admitted(db,user) or (
             user.reset_sent
             and datetime.now(timezone.utc) - user.reset_sent < timedelta(minutes=1)
         ):
@@ -139,6 +140,7 @@ def first(data: First, db: DB):
     require(
         user
         and user.is_active
+        and admitted(db,user)
         and user.initial_login
         and verify_password(data.initial.get_secret_value(), user.password_hash),
         "Invalid initial login",
@@ -163,6 +165,7 @@ def reset(data: Reset, db: DB):
         if not (
             user
             and user.is_active
+        and admitted(db,user)
             and user.session_version == claims["ver"]
             and user.reset_sent
             and user.reset_sent.astimezone(timezone.utc).isoformat() == claims["sent"]

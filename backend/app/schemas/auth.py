@@ -12,6 +12,7 @@ class UserResponse(BaseModel):
     full_name: str
     email: EmailStr
     role: str
+    single_admin: bool = False
 
 
 class LoginResponse(BaseModel):

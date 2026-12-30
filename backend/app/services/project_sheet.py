@@ -50,7 +50,7 @@ def read_sheet(raw):
         book.close()
 
 
-def export_sheet(records):
+def export_sheet(records, *, include_reports=False):
     book = Workbook()
     sheet = book.active
     sheet.append(HEADERS)
@@ -60,6 +60,29 @@ def export_sheet(records):
         for cell in sheet[sheet.max_row]:
             if cell.data_type == "f":
                 cell.data_type = "s"
+    if include_reports:
+        sheet.title = "Projects"
+        reports = {
+            "Billing": "code name volume consumed service contract_start contract_end renewal remaining subscription invoice payment",
+            "Onboarding": "code name phase scope onboarded sandbox production training live customer requirements erp_confirmed integration_confirmed testing acceptance training_na",
+        }
+        for title, columns in reports.items():
+            tab = book.create_sheet(title)
+            tab.freeze_panes = "C2"
+            keys = columns.split()
+            tab.append([key.replace("_", " ").title() for key in keys])
+            for record in records:
+                checks = record.get("checklist", {})
+                values = {
+                    **record,
+                    **checks,
+                    "erp_confirmed": checks.get("erp"),
+                    "integration_confirmed": checks.get("integration"),
+                }
+                tab.append([values.get(k) for k in keys])
+                for cell in tab[tab.max_row]:
+                    if cell.data_type == "f":
+                        cell.data_type = "s"
     out = BytesIO()
     book.save(out)
     return out.getvalue()

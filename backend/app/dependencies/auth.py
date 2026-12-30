@@ -1,4 +1,5 @@
 import jwt
+from app.core.solo import admitted
 from app.core.config import settings
 from app.database.connection import get_db
 from app.models.role import Role
@@ -50,6 +51,7 @@ def get_current_user(
     if (
         user is None
         or not user.is_active
+        or not admitted(db,user)
         or payload.get("ver", 0) != user.session_version
     ):
         raise unauthorized
