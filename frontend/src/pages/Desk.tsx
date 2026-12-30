@@ -603,7 +603,7 @@ function View({
   if (p) {
     const entities = p.entities ?? [];
     const entityForm = (item?: Entity, index = -1) => (
-      <details key={index + "-" + p.version}>
+      <details open={solo && !item && !entities.length} key={index + "-" + p.version}>
         <summary>
           {item ? item.name + " · " + item.state : "Add entity"}
         </summary>
@@ -775,6 +775,13 @@ function View({
                 individual entity details
               </p>
               {form(["project_type", "org_id"], p)}
+              {solo && <section aria-label="Entity identifiers">
+                <h3>Entity identifiers</h3>
+                {entities.length ? <div className="gridbox"><table>
+                 <thead><tr><th>Entity</th><th>TIN</th><th>VAT TRN</th><th>Peppol ID</th><th>Recorded status</th></tr></thead>
+                 <tbody>{entities.map(e=><tr key={e.tin}><td>{e.name}</td><td>{e.tin}</td><td>{e.trn||"Not recorded"}</td><td>{e.peppol||"Not recorded"}</td><td>{e.state}</td></tr>)}</tbody>
+                </table></div>:<p>No identifiers recorded. The Excel tracker supplies totals only. Enter each entity’s TIN, VAT TRN and Peppol ID below when available.</p>}
+              </section>}
               {entities.map(entityForm)}
               {entityForm()}
             </>

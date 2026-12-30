@@ -97,6 +97,13 @@ try {
   await page.getByText(/Unchanged TEST02/).waitFor();
   if (await exact("Apply workbook").isEnabled())
     throw Error("Repeated import should do nothing");
+  await go("/projects?id=P001&tab=EmaraTax");
+  const identifiers=page.getByRole("region",{name:"Entity identifiers"});
+  await identifiers.getByText("0123456789",{exact:true}).waitFor();
+  await identifiers.getByText("012345678900001",{exact:true}).waitFor();
+  if(await identifiers.locator("tbody tr").count()!==2)throw Error("Entity rows missing");
+  await go("/projects?id=TEST02&tab=EmaraTax");
+  await page.getByLabel("TIN · 10 digits").waitFor();
   await go("/projects?id=TEST02&tab=Onboarding");
   await field("customer").check();
   await field("training").selectOption("N/A");
