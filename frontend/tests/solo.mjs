@@ -103,6 +103,11 @@ try {
   const review=await page.getByText("Review customer in a new tab").getAttribute("href")
   await go(review)
   await page.getByRole("link",{name:"ZZ Test account"}).waitFor()
+  await go("/projects?id=00022&tab=EmaraTax");
+  page.once("dialog",d=>d.accept())
+  await save("Correct country to UAE")
+  await field("emirate").selectOption("Dubai")
+  if(await field("emirate").locator("option").count()!==8)throw Error("Emirates missing")
   await go("/projects?id=P001&tab=EmaraTax");
   const identifiers=page.getByRole("region",{name:"Entity identifiers"});
   await identifiers.getByText("0123456789",{exact:true}).waitFor();

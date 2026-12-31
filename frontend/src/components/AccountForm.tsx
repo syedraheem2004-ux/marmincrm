@@ -9,6 +9,7 @@ import type {
 
 import { getAccountError } from "../services/accountService";
 
+import {countries,isEmirate} from "../locations";
 interface AccountFormProps {
   account?: Account | null;
   onClose: () => void;
@@ -149,18 +150,13 @@ function AccountForm({
 
           <label>
             Country *
-            <input
-              value={country}
-              onChange={(e) =>
-                setCountry(e.target.value)
-              }
-              placeholder="e.g. Oman"
-              required
-              minLength={2}
-              maxLength={100}
-              disabled={saving}
-            />
+            <select name="country" required disabled={saving} value={country} onChange={e=>setCountry(e.target.value)}>
+              <option value="">Choose country</option>
+              {country&&!countries.includes(country)&&<option value={country}>{country} (existing)</option>}
+              {countries.map(c=><option key={c} value={c}>{c==="UAE"?"UAE · United Arab Emirates":c}</option>)}
+            </select>
           </label>
+          {isEmirate(country)&&<button type="button" onClick={()=>setCountry("UAE")}>{country} is an emirate. Use UAE as country</button>}
 
           <label>
             Website

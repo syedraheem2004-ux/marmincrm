@@ -4,6 +4,7 @@ import Sidebar from "../components/Sidebar";
 import { useAuth } from "../context/useAuth";
 import { api, message, useData } from "../services/workspace";
 
+import {emirates,isEmirate} from "../locations";
 type Entity = Record<string, string | null>;
 import {
   Personal,
@@ -638,12 +639,11 @@ function View({
           }).map(([k, title]) => (
             <label key={k}>
               {title}
-              <input
+              {k==="emirate"?<select name={k} required defaultValue={item?.[k]||""}><option value="">Choose emirate</option>{item?.emirate&&!emirates.includes(item.emirate)&&<option disabled value={item.emirate}>{item.emirate} · review</option>}{emirates.map(e=><option key={e}>{e}</option>)}</select>:<input
                 name={k}
-                placeholder={k==="emirate"?"Dubai, Abu Dhabi, Sharjah…":undefined}
                 type={k.endsWith("email") ? "email" : "text"}
                 pattern={
-                  k === "emirate" ? "[^0-9]+" : k === "tin"
+                  k === "tin"
                     ? "[0-9]{10}"
                     : k === "trn"
                       ? "[0-9]{15}"
@@ -651,7 +651,7 @@ function View({
                 }
                 defaultValue={item?.[k] || ""}
                 required={!["trn", "peppol", "bp_id", "tax_email"].includes(k)}
-              />
+              />}
             </label>
           ))}
           <label>
@@ -791,6 +791,7 @@ function View({
               {!eligible ? <div role="alert">
                 <strong>Entity entry unavailable · {linked?.company_name} · Country: {linked?.country||"Not set"}</strong>
                 <p>EmaraTax requires a UAE customer. Check that this is the right account. If its country is incorrect, edit the customer, save the correct country and reload this project.</p>
+                {solo&&linked&&<><p>{isEmirate(linked.country)?linked.country+" is an emirate. Select UAE for the country.":""}</p><button disabled={busy} onClick={()=>{if(window.confirm("Change country from "+linked.country+" to UAE for "+linked.company_name+" and all its projects?"))void run(async()=>{await api.patch("/accounts/"+linked.id,{country:"UAE"});refresh();notice("Country updated to UAE")})}}>Correct country to UAE</button>{" "}</>}
                 <Link to={"/accounts?search="+encodeURIComponent(linked?.company_name||"")} target="_blank" rel="noopener noreferrer">Review customer in a new tab</Link>
               </div> : <><p>{linked?.company_name} · {linked?.country} · Enter the emirate name, not an Emirates ID. Leave unavailable optional fields blank.</p>{entities.map(entityForm)}{entityForm()}</>}
             </>
@@ -1046,6 +1047,7 @@ function View({
                       </select>
                     </label>
                   )}
+                  {r.change?.account_id&&d.accounts.find(a=>a.id===r.change?.account_id)?.uae===false&&<p>Check customer country before EmaraTax entry. Only UAE customers are eligible. <Link to={"/accounts?search="+encodeURIComponent(customer(r.change.account_id)||"")} target="_blank" rel="noopener noreferrer">Review country</Link></p>}
                   {r.warnings?.map((w) => (
                     <p key={w}>{w}</p>
                   ))}
