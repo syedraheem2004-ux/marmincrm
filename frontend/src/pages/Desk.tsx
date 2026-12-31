@@ -51,6 +51,7 @@ export type Workspace = {
     id: number;
     company_name: string;
     country: string;
+    uae?: boolean;
     status: string;
   }[];
   records: RecordData[];
@@ -601,6 +602,8 @@ function View({
   if (params.has("account") && !account) return <p>Account unavailable.</p>;
   if (id && !p) return <p>Project unavailable.</p>;
   if (p) {
+    const linked = d.accounts.find(a=>a.id===p.account_id);
+    const eligible = linked?.uae ?? ["uae","ae","united arab emirates","u.a.e."].includes(linked?.country.trim().toLowerCase()||"");
     const entities = p.entities ?? [];
     const entityForm = (item?: Entity, index = -1) => (
       <details open={solo && !item && !entities.length} key={index + "-" + p.version}>
@@ -612,6 +615,8 @@ function View({
           onSubmit={(e) => {
             e.preventDefault();
             const entity = Object.fromEntries(new FormData(e.currentTarget));
+            if(entity.trn && !String(entity.trn).startsWith(String(entity.tin))){notice("VAT TRN must start with the 10-digit TIN. Verify both numbers or leave optional VAT TRN blank.");return;}
+            if(/^null$/i.test(String(entity.peppol).trim())) entity.peppol="";
             const next = [...entities];
             next[index < 0 ? next.length : index] = {
               ...(entity as Entity),
@@ -635,9 +640,10 @@ function View({
               {title}
               <input
                 name={k}
+                placeholder={k==="emirate"?"Dubai, Abu Dhabi, Sharjah…":undefined}
                 type={k.endsWith("email") ? "email" : "text"}
                 pattern={
-                  k === "tin"
+                  k === "emirate" ? "[^0-9]+" : k === "tin"
                     ? "[0-9]{10}"
                     : k === "trn"
                       ? "[0-9]{15}"
@@ -782,8 +788,11 @@ function View({
                  <tbody>{entities.map(e=><tr key={e.tin}><td>{e.name}</td><td>{e.tin}</td><td>{e.trn||"Not recorded"}</td><td>{e.peppol||"Not recorded"}</td><td>{e.state}</td></tr>)}</tbody>
                 </table></div>:<p>No identifiers recorded. The Excel tracker supplies totals only. Enter each entity’s TIN, VAT TRN and Peppol ID below when available.</p>}
               </section>}
-              {entities.map(entityForm)}
-              {entityForm()}
+              {!eligible ? <div role="alert">
+                <strong>Entity entry unavailable · {linked?.company_name} · Country: {linked?.country||"Not set"}</strong>
+                <p>EmaraTax requires a UAE customer. Check that this is the right account. If its country is incorrect, edit the customer, save the correct country and reload this project.</p>
+                <Link to={"/accounts?search="+encodeURIComponent(linked?.company_name||"")} target="_blank" rel="noopener noreferrer">Review customer in a new tab</Link>
+              </div> : <><p>{linked?.company_name} · {linked?.country} · Enter the emirate name, not an Emirates ID. Leave unavailable optional fields blank.</p>{entities.map(entityForm)}{entityForm()}</>}
             </>
           )}
           {tab === "Training" && (

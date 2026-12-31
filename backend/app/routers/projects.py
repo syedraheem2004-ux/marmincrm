@@ -217,6 +217,11 @@ def present(record, read):
     )
 
 
+def uae_account(country: str | None) -> bool:
+    normalized = " ".join((country or "").lower().replace(".", "").split())
+    return normalized in {"ae", "uae", "u a e", "united arab emirates", "united arab emirates (uae)", "الإمارات العربية المتحدة"}
+
+
 @router.get("")
 def listing(db: DB, user: Employee):
     customers, records = visible(db, user)
@@ -236,7 +241,7 @@ def listing(db: DB, user: Employee):
     return dict(
         employees=employees,
         me=user.id,
-        accounts=customers,
+        accounts=[dict(a, uae=uae_account(a["country"])) for a in customers],
         records=[present(r, read) for r in records],
         fields=dict(zip(KEYS, HEADERS)),
         editable=sorted(write),
@@ -303,9 +308,8 @@ def save(
             fields = change.fields.copy()
             if "entities" in fields:
                 require(
-                    account.country.strip().lower()
-                    in ("uae", "ae", "united arab emirates", "u.a.e."),
-                    "EmaraTax requires a UAE account",
+                    uae_account(account.country),
+                    "EmaraTax requires a UAE customer. Check Country in Customers, then reload the project.",
                     422,
                 )
                 require(

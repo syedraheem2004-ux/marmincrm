@@ -67,7 +67,7 @@ function Accounts() {
   const [stats, setStats] =
     useState<AccountStats>(initialStats);
 
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useState(() => new URLSearchParams(location.search).get("search") || "");
   const [status, setStatus] =
     useState<AccountStatus | "">("");
 

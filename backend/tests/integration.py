@@ -209,7 +209,7 @@ def check(base, password):
 
         other = api(
             "/accounts",
-            dict(company_name="ZZ Test account", country="UAE"),
+            dict(company_name="ZZ Test account", country="India"),
             expected=201,
         )["id"]
         batch = [
@@ -244,6 +244,8 @@ def check(base, password):
             and data["00022"]["phone"] == "001234"
         )
         assert data["00022"]["volume"] == 0
+        api("/projects",[dict(code="00022",account_id=other,version=1,fields=dict(entities=[entity]))],expected=422)
+        print("PASS country guard")
         print(
             "PASS mixed account sync, no-op, rollback, duplicates, leading zeros, preservation and go-live guard"
         )

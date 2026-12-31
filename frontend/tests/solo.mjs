@@ -97,6 +97,12 @@ try {
   await page.getByText(/Unchanged TEST02/).waitFor();
   if (await exact("Apply workbook").isEnabled())
     throw Error("Repeated import should do nothing");
+  await go("/projects?id=00022&tab=EmaraTax");
+  await page.getByText(/Country: India/).waitFor();
+  if(await page.locator("input[name=tin]").count())throw Error("Non-UAE form visible")
+  const review=await page.getByText("Review customer in a new tab").getAttribute("href")
+  await go(review)
+  await page.getByRole("link",{name:"ZZ Test account"}).waitFor()
   await go("/projects?id=P001&tab=EmaraTax");
   const identifiers=page.getByRole("region",{name:"Entity identifiers"});
   await identifiers.getByText("0123456789",{exact:true}).waitFor();
